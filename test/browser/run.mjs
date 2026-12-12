@@ -33,6 +33,9 @@ const apps = await readApps(build, 1);
 const component = 'LokaTutorialPreview_Step3Node';
 const files = await buildFileMap(apps, build);
 const stage = process.env.LOKA_OUTSIDE_APP_STAGE;
+if (!stage && process.env.LOKA_REQUIRE_SHELL_BROWSER === '1')
+  throw new Error('Required outside shell cells need LOKA_OUTSIDE_APP_STAGE');
+if (!stage) console.log('[skip] outside shell cells: no LOKA_OUTSIDE_APP_STAGE');
 const outsideApps = stage ? await readApps(stage, 2) : [];
 const outsideFiles = stage ? await buildFileMap(outsideApps, stage) : new Map();
 
@@ -200,8 +203,7 @@ async function runCells(client) {
   console.log('preview shell ' + component + ': passed');
 
   await client.send('Page.removeScriptToEvaluateOnNewDocument', {identifier:injection.identifier});
-  if (!stage) console.log('[skip] outside shell cells: no LOKA_OUTSIDE_APP_STAGE');
-  else for (const [target, expected] of [['OutsideWeb', 'Outside app'], ['OutsidePreview_Picture', '4x4']]) {
+  if (stage) for (const [target, expected] of [['OutsideWeb', 'Outside app'], ['OutsidePreview_Picture', '4x4']]) {
     const path = '/' + target + '.html';
     await client.send('Page.navigate', {url:origin + path});
     await previewWait(`location.pathname === '${path}' && document.body?.dataset.observed`, expected);

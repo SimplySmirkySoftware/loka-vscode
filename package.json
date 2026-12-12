@@ -5,8 +5,9 @@
   "scripts": {
     "build": "node -e \"require('node:fs').rmSync('out',{recursive:true,force:true})\" && tsc -p .",
     "check": "tsc -p . --noEmit",
-    "place": "node scripts/place.cjs ../..",
-    "place:clean": "node scripts/place.cjs --clean ../.."
+    "place": "node scripts/place.cjs",
+    "place:clean": "node scripts/place.cjs --clean",
+    "test": "bash scripts/test/VscodeLokaTest.sh"
   },
   "devDependencies": {
     "@types/node": "24.19.2",
@@ -91,5 +92,10 @@
       "description": "Preview runs workspace JavaScript and Wasm; Configure runs a workspace shell command and Build runs CMake."
     },
     "virtualWorkspaces": false
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/SimplySmirkySoftware/loka-vscode"
   }
 }

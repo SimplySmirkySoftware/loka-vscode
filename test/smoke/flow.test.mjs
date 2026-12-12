@@ -2,11 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {runInNewContext} from 'node:vm';
 import {readFile} from 'node:fs/promises';
+import {isAbsolute, join} from 'node:path';
 import flow from './flow.cjs';
 import {editorExpression, pickerExpression, pickerMatches, imagePreviewMatches, readWebview, webviewMatches, observe, webviewExpression} from './observe.mjs';
 import {observeSave, observeFlow, statusExpression} from './run.mjs';
 
-const rows = flow.skins(JSON.parse(await readFile(new URL('../../../style-vocab.json', import.meta.url), 'utf8')));
+const lokaDir = process.env.LOKA_DIR;
+if (lokaDir) assert.ok(isAbsolute(lokaDir), 'LOKA_DIR must be an absolute directory');
+else if (process.env.LOKA_REQUIRE_VSCODE_FLOW === '1') throw new Error('Flow tests require LOKA_DIR');
+else console.log('[skip] flow skin fixtures: LOKA_DIR not set');
+const rows = lokaDir && flow.skins(JSON.parse(await readFile(join(lokaDir, 'tools/style-vocab.json'), 'utf8')));
+const needsSkins = {skip: lokaDir ? false : 'LOKA_DIR not set'};
 const apps = [{id: 'LokaHelloWeb', name: 'HelloWorld', target: 'LokaHelloWeb'},
   {id: 'LokaMineWeb', name: 'MineSweeper', target: 'LokaMineWeb'},
   {id: 'LokaTutorialWeb', name: 'Tutorial', target: 'LokaTutorialWeb'}];
@@ -17,7 +23,7 @@ const owner = () => ({check() {}, async wait(read, _deadline, label) {
 const ui = (labels, focus = 0) => ({visible: 1, input: true, labels, focused: [focus]});
 const labels = ['web, Requested', 'win32', 'macos', 'classic'];
 
-test('fixture and skin facts refuse changed premises', () => {
+test('fixture and skin facts refuse changed premises', needsSkins, () => {
   assert.equal(flow.fixture({version: 1, apps}), apps);
   assert.throws(()=>flow.skins({webSkins:rows.map(r=>({...r,look:undefined}))}),/paint/);
   for (const bad of [{}, {version: 1, apps: []}, {version: 1, apps: [...apps].reverse()}])
@@ -123,7 +129,7 @@ test('message needs readable body, exact unprefixed text, no scripts and no fixt
   for (const bad of [null, {}, {...value, text: message.status}, {...value, scripts: 1},
     {...value, total: 1, rows: body().rows}]) assert.equal(webviewMatches(bad, message.status, message), false);
 });
-test('F4 and F7 reopened picker verifies Requested independently from focus', async () => {
+test('F4 and F7 reopened picker verifies Requested independently from focus', needsSkins, async () => {
   for (const cell of ['F4', 'F7']) {
     const requested = cell === 'F4' ? 'macos' : 'web';
     const labels = rows.map(r => r.name + (r.name === requested ? ', Requested' : ''));
@@ -132,7 +138,7 @@ test('F4 and F7 reopened picker verifies Requested independently from focus', as
       cell, 'reopen-open', {}, apps, 10), /expected.*last read/);
   }
 });
-test('F plan budgets and reopen checks', () => {
+test('F plan budgets and reopen checks', needsSkins, () => {
   const plan = flow.plan(rows);
   for (const [cell, budget] of [['F1', 75000], ['F2', 135000], ['F6', 135000]])
     assert.equal(plan.find(([c, phase]) => c === cell && phase === 'observed')[2], budget);
@@ -174,7 +180,7 @@ test('webview expression reacquires active-frame and requires a body, including 
   assert.equal(reads, 5);
 });
 
-test('F1–F9 suite and launcher share the existing file handshake end to end', {timeout: 15000}, async () => {
+test('F1–F9 suite and launcher share the existing file handshake end to end', {...needsSkins, timeout: 15000}, async () => {
   const {mkdtemp, writeFile, rm} = await import('node:fs/promises');
   const {join} = await import('node:path');
   const {runSuite, Lifetime} = await import('./suite.cjs');
@@ -309,7 +315,7 @@ test('workbench probe distinguishes a detached, hidden or zero-sized panel from 
   assert.equal(read().editorFocus, false);
 });
 
-test('save judge rejects stale reload, focus loss, terminal reveal, wrong task outcome and stale status', async () => {
+test('save judge rejects stale reload, focus loss, terminal reveal, wrong task outcome and stale status', needsSkins, async () => {
   const cell = {skins: rows, workspace: '/ws'};
   const source = '/ws/' + flow.saveSource;
   for (const fault of ['version', 'focus', 'active', 'visible', 'toggle', 'reveal', 'exit', 'zero failure', 'status']) {
@@ -346,7 +352,7 @@ test('CDP expressions are literal strings without interpolated values', async ()
   }
 });
 
-test('webview failure diagnostics retain only marker facts and 60 body characters', async () => {
+test('webview failure diagnostics retain only marker facts and 60 body characters', needsSkins, async () => {
   const value = body(16); value.text = 'a'.repeat(60) + 'PRIVATE_TAIL';
   const cdp = {async evaluate() { return 'Loka: Running'; }, async webview() { return value; }};
   await assert.rejects(observeFlow(owner(), {skins: rows}, cdp, 'F3', 'observed',
@@ -409,7 +415,7 @@ test('a capped snapshot is refused: a duplicate marker beyond the cap cannot pas
 });
 
 
-test('F4/F7 paint comparisons reject stale root, Button face and radius independently', async () => {
+test('F4/F7 paint comparisons reject stale root, Button face and radius independently', needsSkins, async () => {
   const {paintMatches}=await import('./observe.mjs');
   for(const name of ['macos','web']) {
     const look=rows.find(r=>r.name===name).look;
