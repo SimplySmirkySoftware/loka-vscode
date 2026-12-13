@@ -30,3 +30,5 @@ Run the Linux commands in the [README](../README.md) after building the extensio
 | WR | A cancelled trust prompt leaves the workspace extension uninstalled. A previously installed copy stays disabled on an untrusted restart. |
 
 The W and WR launches install a test driver in an isolated extensions directory. They use the normal Workspace Recommendations UI. Set `LOKA_SMOKE_VERBOSE=1` to expose child process logs during diagnosis. Run `python3 scripts/test/workspace-install-run.py 1` or `2` from a disposable extension checkout with the smoke prerequisites available to exercise the manifest-entry or second-placement mutation. The harness builds, requires a passing baseline, checks the expected failure, restores the source and requires a passing smoke again.
+
+The [full design record](design.md) includes the shell and placement ownership rules, smoke cells and reproduction commands.

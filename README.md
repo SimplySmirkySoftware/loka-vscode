@@ -64,3 +64,5 @@ LOKA_VSCODE=/absolute/path/to/VSCode-linux-x64/code LOKA_REQUIRE_VSCODE_RUNTIME=
 ```
 
 Use the Chromium pin from Loka and the Linux x64 executable matching [vscode-pin.json](test/smoke/vscode-pin.json). The smoke starts its own Xvfb display and needs xauth. The browser driver accepts an absolute Web build directly. The flow tests and VS Code smoke read their framework inputs from `LOKA_DIR`. See the [developer notes](docs/preview.md) for the observations and the [CI workflow](.github/workflows/ci.yml) for tool installation and checksum verification.
+
+See the [preview design record](docs/design.md) for the shell, workspace placement and smoke tests.
