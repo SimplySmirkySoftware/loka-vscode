@@ -4,7 +4,7 @@ import {spawn, spawnSync} from 'node:child_process';
 import {mkdir, mkdtemp, readFile, rm, stat} from 'node:fs/promises';
 import {join, dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {repo, pidAlive} from './run.mjs';
+import {extension, pidAlive} from './run.mjs';
 const here = dirname(fileURLToPath(import.meta.url));
 function exclusion(tools) {
   return process.env.LOKA_SKIP_SMOKE_PROCESS_TESTS === '1' ? 'explicit sandbox process-test exclusion'
@@ -60,7 +60,7 @@ for (const variant of ['timeout', 'signal', 'escaped-residual', 'launcher-kill']
   const name = 'real owner: ' + variant;
   test(name, options(name, ['Xvfb', 'xauth', 'python3']), async () => {
     assert.equal(exclusion(['Xvfb', 'xauth', 'python3']), '');
-    const root = join(repo, 'build/vscode-smoke'); await mkdir(root, {recursive: true});
+    const root = join(extension, 'build/vscode-smoke'); await mkdir(root, {recursive: true});
     const parent = await mkdtemp(join(root, 'test-owner-'));
     const directory = join(parent, 'owned'), watch = join(parent, 'pids.jsonl');
     const run = supervised([process.execPath, join(here, 'process-fixture.mjs'), 'owner'],

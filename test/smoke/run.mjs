@@ -12,8 +12,7 @@ import {runWorkspaceCells} from './workspace.mjs';
 import {editorExpression, pickerExpression, pickerMatches, imagePreviewMatches, readWebview, webviewMatches, webviewDiagnostic, observe} from './observe.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
-export const repo = resolve(here, '../../../..');
-const extension = resolve(here, '../..');
+export const extension = resolve(here, '../..');
 export const statuses = Object.freeze({R: 'Loka: Trust the workspace to preview',
   T3: 'Loka: Web catalog missing; run Configure', T2: 'Loka: Running', F: 'Loka: Running'});
 const cells = {F: 'F1 F2 F3 F4 F5 F6 F7 F8 F9', R: 'R1 R3 R2 R4 R5', T3: 'T1 K3 K2 K1 T3', T2: "T1' T2"};
@@ -51,6 +50,8 @@ export function prerequisiteDecision(facts, env = {}) {
     !facts.python && 'python3', !facts.xvfb && 'Xvfb', !facts.xauth && 'xauth', !env.LOKA_VSCODE && 'LOKA_VSCODE not set',
     !facts.artifact && 'out/extension.js not built'].filter(Boolean);
   if (facts.invalid) return {code: 1, lines: ['[fail] ' + allCells + ': ' + facts.invalid]};
+  if (!env.LOKA_DIR) return {code: required ? 1 : 0, skip: !required,
+    lines: [`[${required ? 'fail' : 'skip'}] ${allCells}: LOKA_DIR not set`]};
   if (env.LOKA_REQUIRE_VSCODE_RUNTIME === '1' && !env.LOKA_WEB_BUILD) missing.push('LOKA_WEB_BUILD not set');
   if (missing.length) return {code: required ? 1 : 77,
     lines: [`[${required ? 'fail' : 'skip'}] ${allCells}: ${missing.join(', ')}`]};
@@ -78,6 +79,8 @@ export async function displayTaken(display, readLock = readXLock, alive = pidAli
 
 export async function validateInputs(env) {
   let code;
+  if (env.LOKA_DIR && (!isAbsolute(env.LOKA_DIR) || !(await stat(env.LOKA_DIR)).isDirectory()))
+    throw new Error('LOKA_DIR must be an absolute directory');
   if (env.LOKA_VSCODE) {
     code = await realpath(env.LOKA_VSCODE);
     if (!(await stat(code)).isFile()) throw new Error('LOKA_VSCODE is not a file');
@@ -537,14 +540,14 @@ export async function launchCells(runtime, launch, report = console.log, flowEna
 
 function shellQuote(value) { return "'" + value.replaceAll("'", "'\\''") + "'"; }
 
-// The run tree itself is under repo/build. Copy tracked working files only, with independent inodes.
-export async function copyFlowSource(destination) {
-  const {stdout} = await promisify(execFile)('git', ['ls-files', '-z'], {cwd: repo});
+// Copy tracked Loka working files into the isolated flow workspace with independent inodes.
+export async function copyFlowSource(lokaDir, destination) {
+  const {stdout} = await promisify(execFile)('git', ['ls-files', '-z'], {cwd: lokaDir});
   const files = stdout.split('\0').filter(Boolean);
   for (const file of files) {
     const target = join(destination, file);
     await mkdir(dirname(target), {recursive: true});
-    await copyFile(join(repo, file), target);
+    await copyFile(join(lokaDir, file), target);
   }
 }
 
@@ -557,7 +560,7 @@ export async function main(env = process.env) {
     emcmake: spawnSync('which', ['emcmake']).status === 0, cmake: spawnSync('which', ['cmake']).status === 0,
     artifact: await optionalRead(join(extension, 'out/extension.js')) !== undefined, invalid}, env);
   decision.lines.forEach(line => console.log(line));
-  if (decision.code) return decision.code;
+  if (decision.skip || decision.code) return decision.code;
   const owner = new RunOwner(env.LOKA_SMOKE_RUN_ROOT);
   const cancel = signal => owner.abort.abort(new Error('Interrupted: ' + signal));
   const onINT = () => cancel('SIGINT'), onTERM = () => cancel('SIGTERM');
@@ -573,9 +576,9 @@ export async function main(env = process.env) {
         const workspace = join(directory, 'ws');
         const buildDirectory = kind === 'T2' ? env.LOKA_WEB_BUILD : join(directory, kind === 'F' ? 'web-build' : 'missing-build');
         const source = join(workspace, 'source');
-        if (kind === 'F') await copyFlowSource(source);
+        if (kind === 'F') await copyFlowSource(env.LOKA_DIR, source);
         const configureCommand = kind === 'F' ? `emcmake cmake -S ${shellQuote(source)} --preset web -B ${shellQuote(buildDirectory)}` : 'exit 3';
-        const skins = kind === 'F' ? flow.skins(JSON.parse(await readFile(join(repo, 'tools/style-vocab.json'), 'utf8'))) : undefined;
+        const skins = kind === 'F' ? flow.skins(JSON.parse(await readFile(join(env.LOKA_DIR, 'tools/style-vocab.json'), 'utf8'))) : undefined;
         await mkdir(join(workspace, '.vscode'), {recursive: true});
         await mkdir(join(directory, 'user')); await mkdir(join(directory, 'ext'));
         await writeFile(join(workspace, '.vscode/settings.json'), JSON.stringify({'loka.preview.buildDirectory': buildDirectory, 'loka.preview.configureCommand': configureCommand}));

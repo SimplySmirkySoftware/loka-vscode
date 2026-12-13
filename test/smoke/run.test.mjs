@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {spawnSync} from 'node:child_process';
 import {judge, statuses, prerequisiteDecision, validateInputs, pin, RunOwner, handshake, main,
-  statusExpression, trustExpression, steps, stepStatuses, toastExpression, launchCells, repo, displayTaken, refusalText} from './run.mjs';
+  statusExpression, trustExpression, steps, stepStatuses, toastExpression, launchCells, extension, displayTaken, refusalText} from './run.mjs';
 
 const manifest = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8'));
 const cell = kind => ({kind, workspace: '/owned/ws', buildDirectory: '/owned/build', started: 0});
@@ -34,7 +34,7 @@ for (const kind of Object.keys(statuses)) {
 }
 
 const facts = {platform: 'linux', node: '24.19.0', python: true, xvfb: true, xauth: true, artifact: true, emcmake: true, cmake: true};
-const env = {LOKA_VSCODE: '/code', LOKA_WEB_BUILD: '/build'};
+const env = {LOKA_DIR: '/loka', LOKA_VSCODE: '/code', LOKA_WEB_BUILD: '/build'};
 for (const [name, change, settings] of [
   ['Linux', {platform: 'darwin'}, {}], ['Node missing', {node: ''}, {}],
   ['Node 22.17', {node: '22.17.0'}, {}], ['Node 23', {node: '23.11.0'}, {}],
@@ -46,6 +46,15 @@ for (const [name, change, settings] of [
     const decision = prerequisiteDecision({...facts, ...change}, {...env, ...settings, [require]: '1'});
     assert.equal(decision.code, require ? 1 : 77);
     assert.match(decision.lines.join('\n'), /R1 R2 R3 R4 R5 T1 K3 K2 K1 T3 T1' T2.* W WR:/);
+  }
+});
+test('missing Loka checkout skips the smoke unless a smoke cell is required', () => {
+  for (const flag of ['', 'LOKA_REQUIRE_VSCODE_SMOKE', 'LOKA_REQUIRE_VSCODE_RUNTIME', 'LOKA_REQUIRE_VSCODE_FLOW']) {
+    const settings = {...env, LOKA_DIR: '', [flag]: '1'};
+    const decision = prerequisiteDecision(facts, settings);
+    assert.equal(decision.code, flag ? 1 : 0);
+    assert.equal(decision.skip, !flag);
+    assert.match(decision.lines[0], flag ? /^\[fail\].*LOKA_DIR/ : /^\[skip\].*LOKA_DIR/);
   }
 });
 test('runtime prerequisite and invalid input precedence', () => {
@@ -76,6 +85,8 @@ test('supplied code: missing, non-executable, wrapper, wrong pin, symlink; inval
     assert.equal(await validateInputs({LOKA_VSCODE: link}), code);
     await mkdir(join(root, 'bin')); await writeFile(join(root, 'bin/code'), 'wrapper', {mode: 0o700});
     await assert.rejects(validateInputs({LOKA_VSCODE: join(root, 'bin/code')}), /ENOENT/);
+    await assert.rejects(validateInputs({LOKA_DIR: 'relative'}), /LOKA_DIR must be an absolute directory/);
+    await assert.rejects(validateInputs({LOKA_DIR: code}), /LOKA_DIR must be an absolute directory/);
     await assert.rejects(validateInputs({LOKA_WEB_BUILD: code}), /absolute directory/);
     await assert.rejects(validateInputs({LOKA_WEB_BUILD: 'relative'}), /absolute directory/);
   } finally { await rm(root, {recursive: true, force: true}); }
@@ -192,7 +203,7 @@ test('status selector string contract names exactly the pinned item', () => {
   assert.equal(statusExpression, "document.getElementById('simplysmirkysoftware.loka-preview')?.innerText.trim() ?? ''");
 });
 test('owner spawn failure never removes the supervisor directory', async () => {
-  const root = join(repo, 'build/vscode-smoke'); await mkdir(root, {recursive: true});
+  const root = join(extension, 'build/vscode-smoke'); await mkdir(root, {recursive: true});
   const directory = await mkdtemp(join(root, 'test-spawn-'));
   const owner = new RunOwner(directory, {signal: async () => false});
   owner.startCode(join(directory, 'absent'), [], process.env);
@@ -209,8 +220,8 @@ test('shell Node bootstrap optional and required branches', async () => {
     for (const version of [null, 'v22.17.0', 'v23.0.0', 'broken', 'v24.0.0']) {
       if (version) await writeFile(join(directory, 'node'), '#!/bin/bash\necho ' + version + '\n', {mode: 0o700});
       for (const required of ['', 'LOKA_REQUIRE_VSCODE_SMOKE', 'LOKA_REQUIRE_VSCODE_RUNTIME', 'LOKA_REQUIRE_VSCODE_FLOW']) {
-        const run = spawnSync('/bin/bash', [join(repo, 'tests/scripts/VscodeLokaSmokeTest.sh')],
-          {env: {PATH: directory, [required]: '1'}, encoding: 'utf8'});
+        const run = spawnSync('/bin/bash', [join(extension, 'scripts/test/VscodeLokaSmokeTest.sh')],
+          {env: {LOKA_DIR: '/fixture/loka', PATH: directory, [required]: '1'}, encoding: 'utf8'});
         assert.equal(run.status, required ? 1 : 77, run.stdout + run.stderr);
         assert.match(run.stdout, /R1 R2 R3 R4 R5 T1 K3 K2 K1 T3 T1' T2 F1 F2 F3 F4 F5 F6 F7 F8 F9 W WR:/);
       }

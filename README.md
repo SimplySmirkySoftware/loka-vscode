@@ -1,0 +1,66 @@
+# Loka Preview for VS Code
+
+Loka Preview builds and runs a Loka Web app or component in a VS Code webview. Open the app folder or a Loka checkout as the first workspace folder. The extension reads the generated `loka-web-apps.json` catalog from that workspace’s Web build.
+
+## Install into a workspace
+
+Clone this extension and run these commands from its root with Node and npm on your path. CI uses Node 24.19.0. Supply the absolute path to your existing app folder or framework checkout.
+
+```sh
+npm ci
+node scripts/place.cjs /absolute/Workspace
+```
+
+Open that workspace in VS Code. In **Extensions → Workspace Recommendations**, find **Loka Preview** and choose **Install Workspace Extension**. Review the workspace trust prompt before granting trust. Configure runs a workspace shell command, Build runs CMake, and Preview loads workspace JavaScript and Wasm.
+
+Placement writes `.vscode/extensions/loka-preview` in the destination workspace. To update, pull the extension changes, run `npm ci`, run the same placement command and reopen the workspace window. Each generation carries its own licence and remains usable by open windows. To reclaim older generations, close every window for that workspace, then run:
+
+```sh
+npm run place:clean -- /absolute/Workspace
+```
+
+## Preview commands
+
+| Command palette entry | Action |
+| --- | --- |
+| Loka: Configure | Run the workspace configure command to generate the catalog. |
+| Loka: Select Example | Choose an app or component from the catalog. |
+| Loka: Build | Build the selected CMake target. |
+| Loka: Open Preview | Open the preview panel for the selection. |
+| Loka: Preview This File | Resolve the active source file against the catalog and open its preview. |
+| Loka: Reload | Reload the preview document. |
+| Loka: Select Skin | Choose a requested skin for the preview. |
+
+The defaults are `loka.preview.buildDirectory = build/wasm/web` and `loka.preview.configureCommand = emcmake cmake --preset web`. Make emsdk available to VS Code tasks. For an app with a different build layout, set both values in the app workspace so Configure writes the catalog where Preview reads it. With a preview open, saving a C/C++ or CMake file can rebuild the selection. Set `loka.preview.buildOnSave` to `false` to disable this.
+
+## Develop and test
+
+After `npm ci`, run the source suite with **`npm test`** from the root. These checks run independently of the framework:
+
+```sh
+npm run check
+npm run build
+npm test
+node test/artifact.cjs
+bash scripts/test/VscodeLokaLauncherTest.sh
+```
+
+For F5, open the extension repository in VS Code and select **Loka: Preview Extension**. The prelaunch task builds the extension. Open a separate app folder or framework checkout in the Extension Development Host.
+
+CI checks out the repository and full commit specified by [loka-pin.json](loka-pin.json). To reproduce its integration tests on Linux, use a clean checkout of that revision and a sourced emsdk matching the checkout’s `tests/web/driver/ci-pins.json`. The following example assumes Loka is checked out at `$HOME/loka`. The build commands write to that checkout.
+
+```bash
+export LOKA_DIR="$HOME/loka"
+export LOKA_WEB_BUILD="$LOKA_DIR/build/wasm/web"
+source "$HOME/emsdk/emsdk_env.sh"
+(cd "$LOKA_DIR" && emcmake cmake --preset web && cmake --build build/wasm/web)
+export LOKA_OUTSIDE_APP_STAGE="$(mktemp -d)/outside"
+LOKA_REQUIRE_EMSDK=1 bash "$LOKA_DIR/tests/scripts/WebOutsideAppTest.sh"
+
+python3 -m unittest discover -s test/smoke -p '*_test.py'
+LOKA_REQUIRE_VSCODE_FLOW=1 LOKA_REQUIRE_SMOKE_PROCESS_TESTS=1 node --test test/smoke/*.test.mjs
+CHROMIUM=/absolute/path/to/chrome LOKA_REQUIRE_CHROMIUM=1 LOKA_REQUIRE_SHELL_BROWSER=1 node test/browser/run.mjs
+LOKA_VSCODE=/absolute/path/to/VSCode-linux-x64/code LOKA_REQUIRE_VSCODE_RUNTIME=1 LOKA_REQUIRE_VSCODE_FLOW=1 bash scripts/test/VscodeLokaSmokeTest.sh
+```
+
+Use the Chromium pin from Loka and the Linux x64 executable matching [vscode-pin.json](test/smoke/vscode-pin.json). The smoke starts its own Xvfb display and needs xauth. The browser driver accepts an absolute Web build directly. The flow tests and VS Code smoke read their framework inputs from `LOKA_DIR`. See the [developer notes](docs/preview.md) for the observations and the [CI workflow](.github/workflows/ci.yml) for tool installation and checksum verification.

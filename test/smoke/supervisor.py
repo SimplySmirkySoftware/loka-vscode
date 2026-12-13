@@ -45,7 +45,7 @@ def exit_code(status, leftovers=False, incomplete=False):
 
 def create_run_root():
     """One supervisor-owned tree; reject redirected build parents before allocating it."""
-    repo = Path(__file__).resolve().parents[4]
+    repo = Path(__file__).resolve().parents[2]
     root = repo / 'build'
     for directory in (root, root / 'vscode-smoke'):
         directory.mkdir(parents=True, exist_ok=True)

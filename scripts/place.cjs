@@ -118,6 +118,7 @@ function main(args) {
     const generation = `gen-${Date.now()}-${process.pid}-${randomBytes(8).toString('hex')}`;
     stage = fs.mkdtempSync(path.join(owned.directory, '.stage-'));
     copyPayload(payload, path.join(stage, generation));
+    fs.copyFileSync(path.join(extension, 'LICENSE.md'), path.join(stage, generation, 'LICENSE.md'));
     const manifest = JSON.parse(fs.readFileSync(path.join(extension, 'package.json'), 'utf8'));
     manifest.main = `./${generation}/extension.js`;
     const stagedManifest = path.join(stage, 'package.json');

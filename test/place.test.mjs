@@ -27,6 +27,7 @@ function fixture(t) {
   fs.mkdirSync(path.join(extension, 'scripts'), {recursive: true});
   fs.mkdirSync(workspace);
   fs.copyFileSync(script, path.join(extension, 'scripts/place.cjs'));
+  fs.copyFileSync(new URL('../LICENSE.md', import.meta.url), path.join(extension, 'LICENSE.md'));
   const manifest = {name: 'loka-preview', publisher: 'simplysmirkysoftware', main: './out/extension.js',
     scripts: {build: 'node -e "process.exit(3)"'}};
   fs.writeFileSync(path.join(extension, 'package.json'), JSON.stringify(manifest));
@@ -101,6 +102,8 @@ test('build runs under the lock and uses extension-local out', t => {
   const r = f.run([], undefined, false); assert.equal(r.status, 0, r.stderr);
   const placed = JSON.parse(fs.readFileSync(path.join(f.dst, 'package.json')));
   assert.equal(placed.publisher + '.' + placed.name, 'simplysmirkysoftware.loka-preview');
+  assert.deepEqual(fs.readFileSync(path.join(f.dst, path.dirname(placed.main), 'LICENSE.md')),
+    fs.readFileSync(new URL('../LICENSE.md', import.meta.url)));
   load(f.dst, placed, 'A');
   const clean = f.run(['--clean'], undefined, false);
   assert.equal(clean.status, 0, clean.stderr);
