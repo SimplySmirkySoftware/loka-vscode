@@ -196,6 +196,7 @@ test('F1–F10 suite and launcher share the existing file handshake end to end',
   class ShellExecution { constructor() { this.commandLine = 'fixture configure'; this.options = {cwd: folder.uri.fsPath}; } }
   class ProcessExecution { constructor() { this.process = 'cmake'; this.args = ['--build', directory, '--target', apps[selected].target]; this.options = {cwd: folder.uri.fsPath}; } }
   let scaffolded = false;
+  let scaffoldReads = 0;
   const header = {uri: {fsPath: join(folder.uri.fsPath, flow.scaffoldHeader)}};
   let content = 'original', terminal = false, version = 1;
   const document = {uri: {fsPath: join(folder.uri.fsPath, flow.saveSource)}, getText: () => content,
@@ -282,6 +283,7 @@ test('F1–F10 suite and launcher share the existing file handshake end to end',
     if (expression === editorExpression) return {panelVisible: terminal, editorFocus: !terminal};
     assert.equal(expression, pickerExpression); return pickerUI;
   }, async webview() {
+    if (scaffolded && ++scaffoldReads === 1) return {unreadable: 'transition'};
     if (scaffolded) return {rows: [{visible: true, text: 'Count: 0'}]};
     if (status === 'Loka: ' + flow.message) return {text: flow.message, scripts: 0, total: 0, rows: []};
     const look=rows.find(r=>r.name===skin).look;
@@ -301,6 +303,7 @@ test('F1–F10 suite and launcher share the existing file handshake end to end',
       async go(n) { acks.push(n); await writeFile(join(directory, 'go-' + n), ''); }
     }, async () => cdp);
     assert.equal(acks.length, flow.plan(rows).length);
+    assert.equal(scaffoldReads, 2);
     assert.equal(calls.filter(c => c === 'loka.preview.build').length, 2);
     assert.equal(calls.filter(c => c === 'loka.preview.selectSkin').length, 4);
     assert.equal(content, 'original'); assert.equal(version, 3);

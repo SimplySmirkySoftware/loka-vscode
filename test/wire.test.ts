@@ -1006,9 +1006,11 @@ test('exclusive scaffold preserves a racing creator and starts no task', async t
   assert.equal(readFileSync(f.target, 'utf8'), 'another editor');
   assert.match(f.statuses.at(-1)!, /Preview absent from catalog/); assert.equal(f.tasks.length, 0);
 });
-for (const condition of ['absent class', 'untrusted', 'cpp']) {
+for (const condition of ['absent class', 'class template', 'untrusted', 'cpp']) {
   test('scaffold skips ' + condition, t => {
-    const f = scaffoldFixture(t, condition === 'cpp' ? 'cpp' : 'hpp', condition === 'absent class' ? '// class Card {};' : 'class Card {};');
+    const header = condition === 'absent class' ? '// class Card {};'
+      : condition === 'class template' ? 'template<class T> struct Card {};' : 'class Card {};';
+    const f = scaffoldFixture(t, condition === 'cpp' ? 'cpp' : 'hpp', header);
     f.trust(condition !== 'untrusted'); f.command('thisFile');
     assert.match(f.statuses.at(-1)!, condition === 'untrusted' ? /Trust the workspace/ : /No registered preview/);
     assert.equal(f.picks.length + f.tasks.length, 0); assert.equal(existsSync(f.target), false);

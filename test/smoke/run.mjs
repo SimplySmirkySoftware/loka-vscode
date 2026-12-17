@@ -357,7 +357,7 @@ export async function observeFlow(owner, cell, cdp, name, phase, facts, apps, de
   if (phase !== 'observed') return apps;
   if (name === 'F10') {
     await observe(owner, () => checked(async () => ({status: await cdp.evaluate(statusExpression), body: await web()})),
-      value => value.status === 'Loka: Running' && value.body?.rows.some(row => row.visible && row.text === 'Count: 0'),
+      value => value.status === 'Loka: Running' && value.body?.rows?.some(row => row.visible && row.text === 'Count: 0'),
       'Running Step 2 counter', deadline, 'created preview');
     return apps;
   }
