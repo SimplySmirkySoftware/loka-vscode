@@ -31,6 +31,8 @@ npm run place:clean -- /absolute/Workspace
 | Loka: Reload | Reload the preview document. |
 | Loka: Select Skin | Choose a requested skin for the preview. |
 
+For a header such as `src/Card.hpp` or `src/Card.h` that defines a class or struct named `Card`, **Preview This File** offers to create a missing `previews/Card.cpp` in a trusted workspace. Choose **Create** to write the macro preview, run Configure, and build and open the newly registered component. Choose **Cancel** or dismiss the picker to keep the existing status guidance. If Configure still cannot find the preview, add `loka_add_web_previews` to the owning CMakeLists.txt and run Configure again.
+
 The defaults are `loka.preview.buildDirectory = build/wasm/web` and `loka.preview.configureCommand = emcmake cmake --preset web`. Make emsdk available to VS Code tasks. For an app with a different build layout, set both values in the app workspace so Configure writes the catalog where Preview reads it. With a preview open, saving a C/C++ or CMake file can rebuild the selection. Set `loka.preview.buildOnSave` to `false` to disable this.
 
 ## Develop and test

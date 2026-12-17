@@ -234,6 +234,12 @@ native Windows or macOS window remains unverified.
 Not runtime-verified: Build from a VS Code started without the emsdk environment,
 New Game inside the webview, the four themes, and webview resource enforcement.
 
+### Creating a preview from a header
+
+Build admits FILE under the same trust and idle checks as a task. An unregistered file uses the expected path from `previewForFile`. A missing preview for a saved `src/<Stem>.h` or `.hpp` can produce a two-choice prompt. A pure brace-depth scan skips ordinary strings and comments, skips forward declarations, and captures the namespace path of a matching class or struct definition. Other source paths, unreadable headers and unknown types retain the existing diagnostic.
+
+Build owns the outstanding prompt. Its answer returns through the mailbox. Acceptance rechecks trust and the captured first folder, creates the previews directory if needed, and uses exclusive creation for the three-line macro file. A concurrent creator keeps its bytes. Cancellation or dismissal reports the original missing-file message. Successful creation admits one Configure task with the captured FILE as its continuation. A successful Configure posts that FILE once for fresh catalog resolution, even if the editor has moved. A missing row reports the registration guidance. A found row takes the usual Build, selection save and display path. Shutdown ignores a late answer.
+
 ### Build on save
 
 With a preview panel open, saving a local `.cpp`, `.hpp`, `.h`, `.c`, `.cmake`, or
@@ -261,7 +267,7 @@ these cells using ordinary installed drivers (no extension development path).
 | T3 | T1, K3, K2, K1, T3 | Grant trust; Build with no catalog starts no task (two-second window); Configure `exit 3` fails; update the folder setting to `exit 0` and Configure succeeds; first Open reports missing catalog. |
 | R | R1, R3, R2, R4, R5 | Activation and six commands; Configure refusal; first Open refusal; Build refusal; Select Example refusal toast with no quick-input element, then successful command settlement after `notifications.clearAll`. No task starts throughout this suite. |
 | T2 | T1', T2 | Grant trust and first Open with the supplied built Web tree. |
-| F | F1–F9 | Configure, Build, first Open, Select Skin, Select Example, Build the selected example, Select Skin back to web, then successful and failing builds on save. |
+| F | F1–F10 | Configure, Build, first Open, Select Skin, Select Example, Build the selected example, Select Skin back to web, then successful and failing builds on save and creation of a component preview. |
 | W | W3, W4 | Initially absent; place, trust, install from Workspace Recommendations, activate at the exact placed path; place a marked payload and restart without reinstall, observing the changed status. |
 | WR | WR1, WR2 | Cancel an untrusted install at the VS Code trust modal; restart W’s installed profile with fresh shared storage and verify no extension, command or status while the install record persists. |
 
@@ -309,6 +315,7 @@ leaves later cells reported as not run because an earlier cell failed.
 | F7 | Select `web` with focus checked independently of `Requested`; MineSweeper's Window content margin changes; reopening reports only `web` as `Requested`. |
 | F8 | Saving a comment in the copied MineSweeper WebMain.cpp starts one Build with reveal Never and exit 0. The focused editor and hidden workbench panel are sampled before and after. The running module has a fresh script version and the expected New Game button. Toggling the terminal then makes the panel visible. |
 | F9 | Saving `#error smoke` in the same source starts a quiet Build with a nonzero process exit and matching Build failed status. The same editor and panel checks apply. Restoring and saving the original text builds successfully and reloads the preview. |
+| F10 | The private Loka workspace omits the Step2Node preview before F1. Preview This File on its header offers the expected path. Accepting starts Configure then Build, and the running webview displays the Step 2 counter. |
 
 The shared picker procedure checks closed-before, exactly one visible widget,
 active INPUT within it, the complete ordered aria-label list and exactly one
@@ -366,7 +373,7 @@ LOKA_VSCODE and built `out/extension.js` are prerequisites. Missing prerequisite
 `LOKA_REQUIRE_VSCODE_SMOKE=1` makes them failures. Without LOKA_WEB_BUILD,
 T1'/T2 print a named skip and the remaining successful cells return 0.
 `LOKA_REQUIRE_VSCODE_RUNTIME=1` requires the Web tree and implies required smoke.
-F checks `emcmake` and `cmake` separately. Missing tools print a named F1–F9 skip;
+F checks `emcmake` and `cmake` separately. Missing tools print a named F1–F10 skip;
 the other launches can still pass. `LOKA_REQUIRE_VSCODE_FLOW=1` requires both and
 implies required smoke at the shell, supervisor and launcher prerequisite doors.
 SMOKE does not imply FLOW. A present but broken tool fails F1, rather than skipping.

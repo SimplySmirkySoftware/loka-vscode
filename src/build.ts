@@ -4,12 +4,21 @@ import {createMailbox} from './mailbox.ts';
 /** File build destination fixed at build acceptance, including the folder URI used for preferences. */
 export type FilePreview = Readonly<{app: App; skins?: readonly string[]; directory: string; folderUri: string}>;
 
+export type FileStart = Readonly<{kind: 'FILE'; cwd: string; folderUri: string; path: string; configured?: true}>;
+
+export type PreviewOffer = Readonly<{
+  /** Cost: one eligible file start; one two-choice prompt. */
+  ask(): Promise<boolean>;
+  /** Cost: one accepted prompt; validate the captured folder and exclusively create one file. */
+  create(): Operation | Readonly<{message: string}>;
+  declined: string;
+}>;
+
 /** Immutable admitted task input, retained through acquisition and completion. */
-export type Operation = Readonly<{cwd: string; origin: 'COMMAND' | 'SAVE'} & ({kind: 'CONFIGURE'; command: string}
+export type Operation = Readonly<{cwd: string; origin: 'COMMAND' | 'SAVE'} & ({kind: 'CONFIGURE'; command: string; resume?: FileStart}
   | {kind: 'BUILD'; directory: string; target: string; display?: FilePreview})>;
 
-type Command = Readonly<{kind: Operation['kind']}
-  | {kind: 'FILE'; cwd: string; folderUri: string; path: string}>;
+type Command = Readonly<{kind: Operation['kind']}> | FileStart;
 export type BuildStart = Command | Readonly<{kind: 'SAVE'}>;
 
 /** Wiring owns the panel lifetime marker, folder URI and resolved build directory. */
@@ -29,8 +38,8 @@ function sameScope(scope: SaveScope, current: SaveScope | undefined): boolean {
 /** Activation-owned task ports. Execution identity belongs to the task service. */
 export type BuildPorts<E extends object> = Readonly<{
   admitted(): boolean;
-  /** Cost: idle trusted start once; folder admission and one completed operation or diagnostic. */
-  prepare(start: BuildStart): Operation | Readonly<{message: string}>;
+  /** Cost: idle trusted start once; folder admission and one operation, scaffold offer or diagnostic. */
+  prepare(start: BuildStart): Operation | PreviewOffer | Readonly<{message: string}>;
   /** Cost: Build calls once per accepted file start; Selection records one destination identity. */
   fileAccepted(display: FilePreview): void;
   execute(operation: Operation): PromiseLike<E>;
@@ -46,9 +55,10 @@ export type BuildPorts<E extends object> = Readonly<{
 }>;
 /** Acquisition owns early end facts; the acquired identity selects its outcome. */
 export type BuildRun<E> = Readonly<{kind: 'IDLE' | 'DISPOSED'}
+  | {kind: 'ASKING'; offer: PreviewOffer}
   | {kind: 'STARTING'; operation: Operation; early: ReadonlyArray<Readonly<{execution: E; exit: number | undefined; process: boolean}>>}
   | {kind: 'RUNNING'; operation: Operation; execution: E}>;
-type Event<E> = Readonly<{kind: 'DISPOSE'} | Command | {kind: 'SAVED'; scope: SaveScope} | {kind: 'WINDOW'; window: OpenWindow}
+type Event<E> = Readonly<{kind: 'DISPOSE'} | Command | {kind: 'ANSWER'; yes: boolean} | {kind: 'SAVED'; scope: SaveScope} | {kind: 'WINDOW'; window: OpenWindow}
   | {kind: 'SETTLED'; request: Promise<void>} | {kind: 'WAKE'} | {kind: 'ACQUIRED'; execution: E}
   | {kind: 'REJECTED'; error: unknown} | {kind: 'PROCESS_ENDED'; execution: E; exit: number | undefined}
   | {kind: 'TASK_ENDED'; execution: E}>;
@@ -95,15 +105,17 @@ export function createBuild<E extends object>(ports: BuildPorts<E>) {
       const wakeIfDue = (): void => {
         if (this.demand?.window.kind === 'DUE') this.mailbox.post({kind: 'WAKE'});
       };
-      /** Cost: one reconciled or running end; one result publication. */
+      /** Cost: one reconciled or running end; publish once, resume at most one captured FILE after Configure. */
       const finish = (process: boolean, exit: number | undefined): void => {
         if (this.run.kind !== 'RUNNING') return;
         const operation = this.run.operation;
         this.run = {kind: 'IDLE'};
         if (!process) ports.report('Build ended without a process result');
         else if (exit === 0) {
-          if (operation.kind === 'CONFIGURE') ports.report('Configured');
-          else {
+          if (operation.kind === 'CONFIGURE') {
+            if (operation.resume) this.mailbox.post(operation.resume);
+            ports.report('Configured');
+          } else {
             ports.report('Built ' + operation.target);
             const request = ports.reload(operation.display);
             if (request) {
@@ -115,14 +127,13 @@ export function createBuild<E extends object>(ports: BuildPorts<E>) {
         else ports.report('Build failed: ' + String(exit));
         wakeIfDue();
       };
-      /** Cost: one command or WAKE passing eligibility; prepare one operation through the catalog owner. */
-      const launch = (start: BuildStart): void => {
-        const operation = ports.prepare(start);
+      /** Cost: one prepared result; start at most one native task or publish its diagnostic. */
+      const execute = (operation: Operation | Readonly<{message: string}>, start: BuildStart['kind']): void => {
         if ('message' in operation) {
-          if (start.kind !== 'SAVE') ports.report(operation.message);
+          if (start !== 'SAVE') ports.report(operation.message);
           return;
         }
-        if (start.kind === 'BUILD' && this.demand && !this.settling &&
+        if (start === 'BUILD' && this.demand && !this.settling &&
             sameScope(this.demand.scope, ports.saveScope())) clearDemand();
         this.run = {kind: 'STARTING', operation, early: []};
         if (operation.kind === 'BUILD' && operation.display) ports.fileAccepted(operation.display);
@@ -131,6 +142,15 @@ export function createBuild<E extends object>(ports: BuildPorts<E>) {
         catch (error) { this.mailbox.post({kind: 'REJECTED', error}); return; }
         Promise.resolve(pending).then(execution => this.postAsync({kind: 'ACQUIRED', execution}),
           error => this.postAsync({kind: 'REJECTED', error}));
+      };
+      /** Cost: one admitted start; one preparation and at most one prompt or task. */
+      const launch = (start: BuildStart): void => {
+        const result = ports.prepare(start);
+        if ('ask' in result) {
+          this.run = {kind: 'ASKING', offer: result};
+          void result.ask().then(yes => this.postAsync({kind: 'ANSWER', yes}),
+            error => { ports.fault(error); this.postAsync({kind: 'ANSWER', yes: false}); });
+        } else execute(result, start.kind);
       };
       switch (event.kind) {
         case 'SAVED': {
@@ -142,6 +162,16 @@ export function createBuild<E extends object>(ports: BuildPorts<E>) {
               cancel: ports.after(200, () => this.postAsync({kind: 'WINDOW', window}))};
             this.demand = {scope, window};
           } else this.demand = {scope, window: {kind: 'DUE'}};
+          return;
+        }
+        case 'ANSWER': {
+          if (this.run.kind !== 'ASKING') return;
+          const {offer} = this.run;
+          this.run = {kind: 'IDLE'};
+          if (!event.yes) ports.report(offer.declined);
+          else if (!ports.admitted()) ports.report('Trust the workspace to build');
+          else execute(offer.create(), 'CONFIGURE');
+          wakeIfDue();
           return;
         }
         case 'WINDOW':
