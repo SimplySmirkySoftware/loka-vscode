@@ -38,7 +38,8 @@ function plan(rows) {
     ['F6', 'entry'], ['F6', 'observed', 135000], ['F7', 'entry'], ...pickerSteps('F7', '', web),
     ['F7', 'observed'], ...pickerSteps('F7', 'reopen-', 0),
     ['F8', 'entry'], ['F8', 'observed', 135000], ['F8', 'terminal-visible'],
-    ['F9', 'entry'], ['F9', 'observed', 135000], ['F9', 'restored', 135000]];
+    ['F9', 'entry'], ['F9', 'observed', 135000], ['F9', 'restored', 135000],
+    ['F10', 'entry'], ['F10', 'open'], ['F10', 'observed', 195000]];
 }
 /** Cost: one selection; one acknowledged observation per move, never wrapping. */
 async function picker(vscode, life, step, cell, target, reopen = false) {
@@ -54,5 +55,7 @@ async function picker(vscode, life, step, cell, target, reopen = false) {
   await life.limit(pending, 5000, 'Picker command settlement');
   await step(cell, prefix + 'closed-after');
 }
-const saveSource = 'source/example/MineSweeper/src/WebMain.cpp';
-module.exports = {saveSource, markers, message, fixture, skins, plan, picker};
+const saveSource = 'example/MineSweeper/src/WebMain.cpp';
+const scaffoldSource = 'example/Tutorial/previews/Step2Node.cpp';
+const scaffoldHeader = 'example/Tutorial/src/Step2Node.hpp';
+module.exports = {scaffoldSource, scaffoldHeader, saveSource, markers, message, fixture, skins, plan, picker};

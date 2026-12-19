@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdirSync, unlinkSync, writeFileSync} from 'node:fs';
+import {existsSync, mkdirSync, readFileSync, symlinkSync, unlinkSync, writeFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 import {dirname, join} from 'node:path';
 import {wire, createPanelAdapter} from '../src/wire.ts';
@@ -958,4 +958,104 @@ test('v2 outside app grants only its target directory to the webview', t => {
   f.command('open');
   const options = f.panels[0].options as {localResourceRoots: {fsPath: string}[]};
   assert.deepEqual(options.localResourceRoots.map(uri => uri.fsPath), [directory]);
+});
+
+function scaffoldFixture(t: {after(fn: () => void): void}, ext = 'hpp', header = 'namespace ui { struct Card {}; }') {
+  const f = fixture(t, 'eager');
+  const owner = 'example/Tutorial', expected = owner + '/previews/Card.cpp';
+  const source = join(f.root, owner, 'src/Card.' + ext);
+  mkdirSync(dirname(source), {recursive: true});
+  writeFileSync(source, header);
+  f.edit(source);
+  return {...f, expected, target: join(f.root, expected),
+    row: {...f.apps[1], sourceDir: owner, source: expected}};
+}
+test('create preview configures once then builds and shows the captured file', async t => {
+  const f = scaffoldFixture(t, 'h');
+  f.command('thisFile');
+  const yes = 'Create ' + f.expected;
+  assert.deepEqual(f.picks[0].items, [yes, 'Cancel']);
+  f.edit(join(f.root, 'elsewhere.cpp'));
+  f.command('build');
+  assert.equal(f.statuses.at(-1), 'Loka: Build already active');
+  f.picks[0].resolve(yes); await settle();
+  assert.equal(readFileSync(f.target, 'utf8'), '#include "WebPreviewEntry.hpp"\n#include "Card.h"\nLOKA_WEB_PREVIEW(ui::Card)\n');
+  assert.deepEqual(f.tasks.map(task => (task as {name: string}).name), ['Configure']);
+  const configure = {}, build = {};
+  f.catalog([f.apps[0], f.row]);
+  f.resolve(configure); await settle(); f.ended(configure);
+  assert.deepEqual(f.tasks[1], new f.api.Task({type: 'loka'}, f.folder as never, 'Build', 'Loka',
+    new f.api.ProcessExecution('cmake', ['--build', f.root, '--target', f.row.target], {cwd: f.root})));
+  f.resolve(build); await settle(); f.ended(build);
+  f.writes[0].resolve(); await settle(); displayed(f, 1, 1);
+  assert.equal(f.tasks.length, 2); assert.equal(f.picks.length, 1);
+});
+for (const answer of ['Cancel', undefined]) {
+  test('declining the scaffold leaves the missing-file message: ' + answer, async t => {
+    const f = scaffoldFixture(t);
+    f.command('thisFile'); f.picks[0].resolve(answer); await settle();
+    assert.match(f.statuses.at(-1)!, /No registered preview; add example\/Tutorial\/previews\/Card.cpp/);
+    assert.equal(existsSync(dirname(f.target)), false); assert.equal(f.tasks.length, 0);
+  });
+}
+test('exclusive scaffold preserves a racing creator and starts no task', async t => {
+  const f = scaffoldFixture(t);
+  f.command('thisFile');
+  mkdirSync(dirname(f.target)); writeFileSync(f.target, 'another editor');
+  f.picks[0].resolve(f.picks[0].items[0]); await settle();
+  assert.equal(readFileSync(f.target, 'utf8'), 'another editor');
+  assert.match(f.statuses.at(-1)!, /Preview absent from catalog/); assert.equal(f.tasks.length, 0);
+});
+for (const condition of ['absent class', 'class template', 'untrusted', 'cpp']) {
+  test('scaffold skips ' + condition, t => {
+    const header = condition === 'absent class' ? '// class Card {};'
+      : condition === 'class template' ? 'template<class T> struct Card {};' : 'class Card {};';
+    const f = scaffoldFixture(t, condition === 'cpp' ? 'cpp' : 'hpp', header);
+    f.trust(condition !== 'untrusted'); f.command('thisFile');
+    assert.match(f.statuses.at(-1)!, condition === 'untrusted' ? /Trust the workspace/ : /No registered preview/);
+    assert.equal(f.picks.length + f.tasks.length, 0); assert.equal(existsSync(f.target), false);
+  });
+}
+for (const change of ['lost trust', 'folder removed', 'disposed', 'outside symlink']) {
+  test('prompt settlement after ' + change + ' leaves files alone', async t => {
+    const f = scaffoldFixture(t);
+    f.command('thisFile');
+    if (change === 'lost trust') f.trust(false);
+    if (change === 'folder removed') f.folders([]);
+    if (change === 'disposed') f.activation.dispose();
+    if (change === 'outside symlink') symlinkSync(fixture(t).root, dirname(f.target), 'dir');
+    f.picks[0].resolve(f.picks[0].items[0]); await settle();
+    assert.equal(existsSync(f.target), false); assert.equal(f.tasks.length, 0);
+  });
+}
+test('Configure without a catalog row reports the registration diagnostic once', async t => {
+  const f = scaffoldFixture(t);
+  f.command('thisFile'); f.picks[0].resolve(f.picks[0].items[0]); await settle();
+  const execution = {};
+  unlinkSync(f.target); // The continuation must diagnose the missing row even if the source vanished.
+  f.resolve(execution); await settle(); f.ended(execution);
+  assert.equal(f.statuses.at(-1), 'Loka: Preview absent from catalog; call loka_add_web_previews in the owning CMakeLists.txt, then run Configure');
+  assert.equal(f.tasks.length, 1); assert.equal(f.picks.length, 1);
+});
+test('failed scaffold Configure leaves the created preview and does not start Build', async t => {
+  const f = scaffoldFixture(t);
+  f.command('thisFile'); f.picks[0].resolve(f.picks[0].items[0]); await settle();
+  const execution = {};
+  f.resolve(execution); await settle(); f.ended(execution, 3);
+  assert.equal(f.statuses.at(-1), 'Loka: Build failed: 3');
+  assert.match(readFileSync(f.target, 'utf8'), /#include "Card.hpp"/);
+  assert.equal(f.tasks.length, 1); assert.equal(f.panels.length, 0);
+});
+test('v2 root component scaffolds at the catalog convention inside the first folder', async t => {
+  const f = fixture(t);
+  const row = f.apps[0];
+  f.catalog([{...row, sourceDir: '.', js: 'loka-web/' + row.target + '/' + row.exportName + '.js'}], f.root, 2);
+  mkdirSync(join(f.root, 'src'));
+  const header = join(f.root, 'src/Card.hpp');
+  writeFileSync(header, 'struct Card {};'); f.edit(header);
+  f.command('thisFile');
+  assert.deepEqual(f.picks[0].items, ['Create previews/Card.cpp', 'Cancel']);
+  f.picks[0].resolve(f.picks[0].items[0]); await settle();
+  assert.equal(readFileSync(join(f.root, 'previews/Card.cpp'), 'utf8'),
+    '#include "WebPreviewEntry.hpp"\n#include "Card.hpp"\nLOKA_WEB_PREVIEW(Card)\n');
 });

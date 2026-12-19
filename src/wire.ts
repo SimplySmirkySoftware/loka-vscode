@@ -1,13 +1,14 @@
 import type * as vscode from 'vscode';
-import {existsSync, readFileSync} from 'node:fs';
+import {existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync} from 'node:fs';
 import {basename, dirname, isAbsolute, relative, resolve, sep} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {createPreview} from './preview.ts';
 import type {PreviewDoors, PreviewPanel} from './preview.ts';
 import {readCatalog, currentExample, previewForFile} from './catalog.ts';
+import {qualifiedPreviewName} from './scaffold.ts';
 import {currentSkin} from './skin.ts';
 import {legacySkinNames} from './skins.ts';
-import type {FilePreview, SaveScope} from './build.ts';
+import type {FilePreview, FileStart, PreviewOffer, SaveScope} from './build.ts';
 import {createSelection} from './selection.ts';
 import {createBuild} from './build.ts';
 
@@ -162,6 +163,45 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext,
       catch (error) { fault(error); }
     },
   });
+  /** Cost: one unregistered FILE; check its expected path, then read and scan at most one header. */
+  const prepareScaffold = (start: FileStart, expected: string): PreviewOffer | {message: string} => {
+    const {cwd, folderUri, path} = start;
+    const target = resolve(cwd, expected);
+    const absent = 'Preview absent from catalog; call loka_add_web_previews in the owning CMakeLists.txt, then run Configure';
+    if (start.configured || existsSync(target)) return {message: absent};
+    const declined = 'No registered preview; add ' + expected
+      + ', call loka_add_web_previews in the owning CMakeLists.txt, and run Configure';
+    if (!path.endsWith('.hpp') && !path.endsWith('.h')) return {message: declined};
+    const header = basename(path);
+    let name: string | undefined;
+    try { name = qualifiedPreviewName(readFileSync(resolve(cwd, path), 'utf8'), basename(target, '.cpp')); }
+    catch { return {message: declined}; }
+    if (!name) return {message: declined};
+    const content = '#include "WebPreviewEntry.hpp"\n#include "' + header + '"\nLOKA_WEB_PREVIEW(' + name + ')\n';
+    return {declined,
+      async ask() {
+        const label = 'Create ' + expected;
+        return await api.window.showQuickPick([label, 'Cancel'], {placeHolder: 'Create this preview file?'}) === label;
+      },
+      create() {
+        if (folder()?.uri.toString() !== folderUri) return {message: 'Open a file inside the first workspace folder'};
+        try {
+          const root = realpathSync(cwd);
+          const owner = realpathSync(dirname(dirname(target)));
+          if (owner !== root && !inside(relative(root, owner))) return {message: 'Open a file inside the first workspace folder'};
+          const parent = resolve(owner, basename(dirname(target)));
+          mkdirSync(parent, {recursive: true});
+          const destination = realpathSync(parent);
+          if (!inside(relative(root, destination))) return {message: 'Open a file inside the first workspace folder'};
+          writeFileSync(resolve(destination, basename(target)), content, {flag: 'wx'});
+        } catch (error) {
+          return {message: (error as NodeJS.ErrnoException).code === 'EEXIST' ? absent : 'Cannot create preview: ' + String(error)};
+        }
+        return {kind: 'CONFIGURE', origin: 'COMMAND', cwd, command: setting('configureCommand'),
+          resume: {...start, configured: true}};
+      },
+    };
+  };
   const build = createBuild<vscode.TaskExecution>({admitted, fault, report, saveScope,
     /** Cost: Build once per idle window; schedule one activation timer, no rows. */
     after(ms, callback) {
@@ -180,16 +220,14 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext,
       const {kind} = start;
       if (kind === 'FILE') {
         const {cwd, folderUri, path} = start;
+        if (folder()?.uri.toString() !== folderUri) return {message: 'Open a file inside the first workspace folder'};
         const {directory, value} = catalog(api.Uri.file(cwd));
         if (value.kind !== 'catalog') return value;
         const result = previewForFile(value, path);
         switch (result.kind) {
           case 'found': return {kind: 'BUILD', origin: 'COMMAND', cwd, directory, target: result.app.target,
             display: {app: result.app, directory, folderUri, skins: value.skins}};
-          case 'unregistered': return {message: existsSync(resolve(cwd, result.expected))
-            ? 'Preview absent from catalog; call loka_add_web_previews in the owning CMakeLists.txt, then run Configure'
-            : 'No registered preview; add ' + result.expected
-              + ', call loka_add_web_previews in the owning CMakeLists.txt, and run Configure'};
+          case 'unregistered': return prepareScaffold(start, result.expected);
           case 'invalidName': return {message: 'A preview file name may contain only letters, digits and underscore. Use another file name and Select Example'};
           case 'unrelated': return {message: 'No preview for this file; use Select Example'};
         }

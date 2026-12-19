@@ -288,6 +288,23 @@ exports.runSuite = async function (vscode, directory, kind, life) {
       }
       const task = await buildOnSave(editor, original);
       await step('F9', 'restored', {...task, activeDocument: active(), restored: document.getText() === original});
+      // Cost: F10 opens one header and inspects this observer’s two task executions.
+      const header = await vscode.workspace.openTextDocument(join(folder.uri.fsPath, flow.scaffoldHeader));
+      await vscode.window.showTextDocument(header, {viewColumn: editor.viewColumn, preview: false});
+      await entry('F10');
+      const from = observer.begin();
+      await life.command(vscode, 'loka.preview.thisFile');
+      await step('F10', 'open');
+      await life.command(vscode, 'workbench.action.acceptSelectedQuickOpenItem');
+      await life.until(() => observer.events.slice(from).filter(event => event.kind === 'end').length >= 2,
+        180000, 'scaffold Configure and Build');
+      const events = observer.events.slice(from);
+      const starts = events.filter(event => event.kind === 'start');
+      const ends = events.filter(event => event.kind === 'end');
+      if (starts.length !== 2 || starts[0].execution.task.name !== 'Configure' || starts[1].execution.task.name !== 'Build'
+          || ends.some((end, i) => end.exitCode !== 0 || end.execution !== starts[i]?.execution))
+        throw new Error('Expected successful scaffold Configure then Build');
+      await step('F10');
       return;
     }
     if (kind === 'T3') {
@@ -310,5 +327,5 @@ exports.run = function () {
   const life = new Lifetime();
   return life.run(() => exports.runSuite(require('vscode'), process.env.LOKA_SMOKE_CELL,
     process.env.LOKA_SMOKE_KIND, life), error => publish(process.env.LOKA_SMOKE_CELL,
-    'error.json', {error: String(error.stack || error)}), process.env.LOKA_SMOKE_KIND === 'F' ? 825000 : 180000);
+    'error.json', {error: String(error.stack || error)}), process.env.LOKA_SMOKE_KIND === 'F' ? 1020000 : 180000);
 };
