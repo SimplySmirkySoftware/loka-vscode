@@ -15,8 +15,8 @@ const here = dirname(fileURLToPath(import.meta.url));
 export const extension = resolve(here, '../..');
 export const statuses = Object.freeze({R: 'Loka: Trust the workspace to preview',
   T3: 'Loka: Web catalog missing; run Configure', T2: 'Loka: Running', F: 'Loka: Running'});
-const cells = {F: 'F1 F2 F3 F4 F5 F6 F7 F8 F9', R: 'R1 R3 R2 R4 R5', T3: 'T1 K3 K2 K1 T3', T2: "T1' T2"};
-const allCells = "R1 R2 R3 R4 R5 T1 K3 K2 K1 T3 T1' T2 F1 F2 F3 F4 F5 F6 F7 F8 F9 W WR";
+const cells = {F: 'F1 F2 F3 F4 F5 F6 F7 F8 F9 F10', R: 'R1 R3 R2 R4 R5', T3: 'T1 K3 K2 K1 T3', T2: "T1' T2"};
+const allCells = "R1 R2 R3 R4 R5 T1 K3 K2 K1 T3 T1' T2 F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 W WR";
 const manifest = JSON.parse(await readFile(join(extension, 'package.json'), 'utf8'));
 const commands = manifest.contributes.commands.map(item => item.command);
 export const pin = JSON.parse(await readFile(join(here, 'vscode-pin.json'), 'utf8'));
@@ -348,13 +348,19 @@ export async function observeFlow(owner, cell, cdp, name, phase, facts, apps, de
   if (phase.endsWith('open') || phase.includes('next-')) {
     const requested = name === 'F4' ? (phase.startsWith('reopen-') ? 'macos' : 'web')
       : (phase.startsWith('reopen-') ? 'web' : 'macos');
-    const labels = name === 'F5' ? apps.map(a => `${a.name}, ${a.target}`)
+    const labels = name === 'F10' ? ['Create ' + flow.scaffoldSource, 'Cancel'] : name === 'F5' ? apps.map(a => `${a.name}, ${a.target}`)
       : cell.skins.map(r => r.name + (r.name === requested ? ', Requested' : ''));
     const focus = phase.includes('next-') ? Number(phase.split('next-')[1]) : 0;
     if (focus >= labels.length) throw new Error('Picker would wrap');
     await picker({labels, focus});
   }
   if (phase !== 'observed') return apps;
+  if (name === 'F10') {
+    await observe(owner, () => checked(async () => ({status: await cdp.evaluate(statusExpression), body: await web()})),
+      value => value.status === 'Loka: Running' && value.body?.rows?.some(row => row.visible && row.text === 'Count: 0'),
+      'Running Step 2 counter', deadline, 'created preview');
+    return apps;
+  }
   if (['F1', 'F2', 'F6'].includes(name) && (facts.starts !== 1 || facts.exit !== 0))
     throw new Error('Expected exactly one task, exit 0; last read ' + JSON.stringify(facts));
   if (name === 'F1' || name === 'F2') {
@@ -501,8 +507,8 @@ export async function handshake(owner, cell, files, connect = connectCDP) {
     if (exit.code !== 0 || exit.signal) throw new Error('Exit: ' + JSON.stringify(exit));
   } catch (error) {
     if (cell.kind === 'F') {
-      const failed = context === 'F/exit' ? 9 : Number(context.match(/^F(\d)/)?.[1] || 0);
-      for (let i = failed + 1; i <= 9; i++) console.log(`[not run] F${i}: an earlier cell failed (${context})`);
+      const failed = context === 'F/exit' ? 10 : Number(context.match(/^F(\d+)/)?.[1] || 0);
+      for (let i = failed + 1; i <= 10; i++) console.log(`[not run] F${i}: an earlier cell failed (${context})`);
     }
     error = new Error(`${context}: ${error.message}`);
     owner.abort.abort(error); // Terminal failure; cleanup never acknowledges a step.
@@ -545,6 +551,7 @@ export async function copyFlowSource(lokaDir, destination) {
   const {stdout} = await promisify(execFile)('git', ['ls-files', '-z'], {cwd: lokaDir});
   const files = stdout.split('\0').filter(Boolean);
   for (const file of files) {
+    if (file === flow.scaffoldSource) continue; // F10 creates this file in the private copy.
     const target = join(destination, file);
     await mkdir(dirname(target), {recursive: true});
     await copyFile(join(lokaDir, file), target);
@@ -575,9 +582,8 @@ export async function main(env = process.env) {
         const directory = join(owner.directory, kind);
         const workspace = join(directory, 'ws');
         const buildDirectory = kind === 'T2' ? env.LOKA_WEB_BUILD : join(directory, kind === 'F' ? 'web-build' : 'missing-build');
-        const source = join(workspace, 'source');
-        if (kind === 'F') await copyFlowSource(env.LOKA_DIR, source);
-        const configureCommand = kind === 'F' ? `emcmake cmake -S ${shellQuote(source)} --preset web -B ${shellQuote(buildDirectory)}` : 'exit 3';
+        if (kind === 'F') await copyFlowSource(env.LOKA_DIR, workspace);
+        const configureCommand = kind === 'F' ? `emcmake cmake -S ${shellQuote(workspace)} --preset web -B ${shellQuote(buildDirectory)}` : 'exit 3';
         const skins = kind === 'F' ? flow.skins(JSON.parse(await readFile(join(env.LOKA_DIR, 'tools/style-vocab.json'), 'utf8'))) : undefined;
         await mkdir(join(workspace, '.vscode'), {recursive: true});
         await mkdir(join(directory, 'user')); await mkdir(join(directory, 'ext'));

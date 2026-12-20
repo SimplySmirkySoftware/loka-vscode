@@ -180,7 +180,7 @@ test('webview expression reacquires active-frame and requires a body, including 
   assert.equal(reads, 5);
 });
 
-test('F1–F9 suite and launcher share the existing file handshake end to end', {...needsSkins, timeout: 15000}, async () => {
+test('F1–F10 suite and launcher share the existing file handshake end to end', {...needsSkins, timeout: 15000}, async () => {
   const {mkdtemp, writeFile, rm} = await import('node:fs/promises');
   const {join} = await import('node:path');
   const {runSuite, Lifetime} = await import('./suite.cjs');
@@ -195,6 +195,9 @@ test('F1–F9 suite and launcher share the existing file handshake end to end', 
   const calls = [], acks = [];
   class ShellExecution { constructor() { this.commandLine = 'fixture configure'; this.options = {cwd: folder.uri.fsPath}; } }
   class ProcessExecution { constructor() { this.process = 'cmake'; this.args = ['--build', directory, '--target', apps[selected].target]; this.options = {cwd: folder.uri.fsPath}; } }
+  let scaffolded = false;
+  let scaffoldReads = 0;
+  const header = {uri: {fsPath: join(folder.uri.fsPath, flow.scaffoldHeader)}};
   let content = 'original', terminal = false, version = 1;
   const document = {uri: {fsPath: join(folder.uri.fsPath, flow.saveSource)}, getText: () => content,
     positionAt: n => n, async save() {
@@ -215,18 +218,30 @@ test('F1–F9 suite and launcher share the existing file handshake end to end', 
     Range: class {constructor(start, end) { this.start = start; this.end = end; }},
     tasks: {taskExecutions: []},
     workspace: {isTrusted: false, workspaceFolders: [folder],
-      async openTextDocument(path) { assert.equal(path, document.uri.fsPath); return document; },
+      async openTextDocument(path) { if (path === header.uri.fsPath) return header; assert.equal(path, document.uri.fsPath); return document; },
       onDidGrantWorkspaceTrust(cb) { grant = cb; return {dispose() {}}; },
       getConfiguration(section) { return {get(key) {
         return section === 'security.workspace.trust' ? true : key === 'buildDirectory' ? directory : 'fixture configure';
       }}; }},
     window: {async showTextDocument(doc, options) {
+      if (doc === header) { this.activeTextEditor = {document: header}; return this.activeTextEditor; }
       assert.equal(doc, document); assert.equal(options.viewColumn, 2);
       this.activeTextEditor = editor; return editor;
     }, tabGroups: {get all() { return [{viewColumn: 1, tabs: panel ? [{label: 'Loka Preview'}] : []}]; }}},
     extensions: {getExtension() { return {isActive: true, async activate() {}}; }},
     commands: {async getCommands() { return manifest.contributes.commands.map(c => c.command); }, async executeCommand(name) {
       calls.push(name);
+      if (name === 'loka.preview.thisFile') {
+        assert.equal(vscode.window.activeTextEditor.document, header);
+        pickerUI = ui(['Create ' + flow.scaffoldSource, 'Cancel']);
+        settle = () => {
+          pickerUI = {visible: 0}; scaffolded = true;
+          for (const name of ['Configure', 'Build']) {
+            const execution = {task: {name}};
+            handlers.onDidStartTask({execution}); handlers.onDidEndTaskProcess({execution, exitCode: 0});
+          }
+        };
+      }
       if (name.endsWith('toggleTerminal')) terminal = !terminal;
       if (name.endsWith('closePanel')) terminal = false;
       if (name === 'loka.preview.configure' || name === 'loka.preview.build') {
@@ -268,6 +283,8 @@ test('F1–F9 suite and launcher share the existing file handshake end to end', 
     if (expression === editorExpression) return {panelVisible: terminal, editorFocus: !terminal};
     assert.equal(expression, pickerExpression); return pickerUI;
   }, async webview() {
+    if (scaffolded && ++scaffoldReads === 1) return {unreadable: 'transition'};
+    if (scaffolded) return {rows: [{visible: true, text: 'Count: 0'}]};
     if (status === 'Loka: ' + flow.message) return {text: flow.message, scripts: 0, total: 0, rows: []};
     const look=rows.find(r=>r.name===skin).look;
     const colour=v=>v.startsWith('#')?'rgb('+v.slice(1).match(/../g).map(x=>parseInt(x,16)).join(', ')+')':v;
@@ -286,6 +303,7 @@ test('F1–F9 suite and launcher share the existing file handshake end to end', 
       async go(n) { acks.push(n); await writeFile(join(directory, 'go-' + n), ''); }
     }, async () => cdp);
     assert.equal(acks.length, flow.plan(rows).length);
+    assert.equal(scaffoldReads, 2);
     assert.equal(calls.filter(c => c === 'loka.preview.build').length, 2);
     assert.equal(calls.filter(c => c === 'loka.preview.selectSkin').length, 4);
     assert.equal(content, 'original'); assert.equal(version, 3);
