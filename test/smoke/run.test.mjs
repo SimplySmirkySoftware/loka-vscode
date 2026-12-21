@@ -137,10 +137,11 @@ function fixture(kind, options = {}) {
     if (expression === trustExpression) return !options.noTrust;
     if (expression === toastExpression) return {text: !options.noToast && steps[kind][index][1] === 'toast' ? refusalText : 'last notification', picker: options.picker ?? false};
     assert.equal(expression, statusExpression);
+    if (steps[kind][index][0] === 'K4' && options.k4Status) return options.k4Status;
     return options.noStatus || options.noStatusAt === steps[kind][index][0] ? 'not ready' : stepStatuses[steps[kind][index][0]];
   }});
   return {calls, acks, owner, run: async () => {
-    try { await handshake(owner, {...cell(kind), moduleId: options.moduleId}, files, connect); } finally { Date.now = originalNow; }
+    try { await handshake(owner, {...cell(kind), moduleId: options.moduleId, missingEmcmake: options.missingEmcmake}, files, connect); } finally { Date.now = originalNow; }
   }};
 }
 test('steps: trust once, ordered acks, fresh UI and next-step deadlines, K1 control', async () => {
@@ -151,6 +152,10 @@ test('steps: trust once, ordered acks, fresh UI and next-step deadlines, K1 cont
     assert.equal(end - start, 10000, label);
   assert.deepEqual(f.calls.filter(c => /^step-/.test(c[0])).map(c => c[2] - c[1]),
     [40000, 15000, 15000, 45000, 45000, 45000, 15000]);
+});
+test('K4 requires the missing-emcmake hint when T3 starts without it on PATH', async () => {
+  await fixture('T3', {missingEmcmake: true, k4Status: "Loka: Configure failed: 127; emcmake not found on VS Code's PATH"}).run();
+  await assert.rejects(fixture('T3', {missingEmcmake: true}).run(), /K4.*status timed out/);
 });
 test('steps: Restricted Mode never clicks trust', async () => {
   const r = fixture('R'); await r.run();

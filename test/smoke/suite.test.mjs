@@ -161,12 +161,12 @@ for (const kind of ['T3', 'R']) test('suite operations and files: ' + kind, {tim
         f.execution.task.execution.commandLine = command;
         f.handlers.onDidStartTask({execution: f.execution});
         f.handlers.onDidStartTaskProcess({execution: f.execution, processId: 10});
-        f.handlers.onDidEndTaskProcess({execution: f.execution, exitCode: {"/bin/sh -c 'exit 3'": 3, './missing-configure-tool': 127, 'exit 0': 0}[command]});
+        f.handlers.onDidEndTaskProcess({execution: f.execution, exitCode: {"/bin/sh -c 'exit 3'": 3, 'emcmake cmake': 127, 'exit 0': 0}[command]});
       }
       return Promise.resolve();
     }}
   };
-  const pending = life.run(() => runSuite(vscode, directory, kind, life), async error => { throw error; });
+  const pending = life.run(() => runSuite(vscode, directory, kind, life, true), async error => { throw error; });
   pending.catch(() => {});
   try {
     const total = kind === 'T3' ? 7 : 6;

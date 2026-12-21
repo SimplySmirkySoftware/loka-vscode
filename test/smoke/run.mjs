@@ -318,7 +318,7 @@ export const steps = Object.freeze({
 });
 export const stepStatuses = Object.freeze({R3: 'Loka: Trust the workspace to build',
   R2: statuses.R, R4: 'Loka: Trust the workspace to build', K3: statuses.T3,
-  K2: 'Loka: Configure failed: 3', K4: "Loka: Configure failed: 127; ./missing-configure-tool not found on VS Code's PATH",
+  K2: 'Loka: Configure failed: 3', K4: 'Loka: Configure failed: 127',
   K1: 'Loka: Configured', T3: statuses.T3, T2: statuses.T2});
 export const refusalText = 'Trust the workspace to select an example';
 // The page only reports what it shows; the comparison with refusalText happens in the launcher, so no value is spliced into evaluated code.
@@ -467,17 +467,19 @@ export async function handshake(owner, cell, files, connect = connectCDP) {
       } else if (name === 'T2') {
         console.log(`[skip] T2 image preview: selected module ${cell.moduleId}`);
       }
-      if (stepStatuses[name]) {
+      const expectedStatus = name === 'K4' && cell.missingEmcmake
+        ? "Loka: Configure failed: 127; emcmake not found on VS Code's PATH" : stepStatuses[name];
+      if (expectedStatus) {
         let last = '';
         try {
           await owner.wait(async () => {
             await errorCheck();
             last = await cdp.evaluate(statusExpression);
-            return last === stepStatuses[name];
+            return last === expectedStatus;
           }, observationDeadline, 'status');
         } catch (error) {
           await errorCheck();
-          throw new Error(`${error.message}; expected ${JSON.stringify(stepStatuses[name])}, last read ${JSON.stringify(last)}`);
+          throw new Error(`${error.message}; expected ${JSON.stringify(expectedStatus)}, last read ${JSON.stringify(last)}`);
         }
       }
       if (name === 'R4' || name === 'R5') {
@@ -596,9 +598,19 @@ export async function main(env = process.env) {
           '--disable-gpu', '--remote-debugging-port=0', workspace];
         console.log(kind + ': argv=' + JSON.stringify([executable, ...args]));
         const childEnv = {...env, ...display, LOKA_SMOKE_CELL: directory, LOKA_SMOKE_KIND: kind};
+        let missingEmcmake = false;
+        if (kind === 'T3') {
+          // This launch only runs shell controls. Keep the SDK environment for the separate F launch.
+          childEnv.PATH = '/usr/bin:/bin';
+          childEnv.VSCODE_CLI = '1';
+          const probe = spawnSync('/bin/sh', ['-c', 'command -v emcmake'], {env: childEnv});
+          if (probe.error || probe.status === null) throw probe.error ?? new Error('Cannot check T3 PATH');
+          missingEmcmake = probe.status !== 0;
+          childEnv.LOKA_SMOKE_MISSING_EMCMAKE = missingEmcmake ? '1' : '0';
+        }
         delete childEnv.WAYLAND_DISPLAY;
         const started = owner.startCode(executable, args, childEnv);
-        await handshake(owner, {kind, workspace, buildDirectory, started, skins, moduleId}, {
+        await handshake(owner, {kind, workspace, buildDirectory, started, skins, moduleId, missingEmcmake}, {
           read: name => optionalRead(join(directory, name)),
           go: n => writeFile(join(directory, `go-${n}`), '', {flag: 'wx'})
         });

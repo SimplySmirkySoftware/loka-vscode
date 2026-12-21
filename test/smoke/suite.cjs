@@ -160,7 +160,7 @@ class TaskObserver {
 exports.TaskObserver = TaskObserver;
 
 /** Cost: each suite step writes one immutable snapshot then polls only its own acknowledgement. */
-exports.runSuite = async function (vscode, directory, kind, life) {
+exports.runSuite = async function (vscode, directory, kind, life, missingEmcmake = false) {
   const observer = new TaskObserver(vscode, life);
   observer.idle();
   const result = {initialTrusted: vscode.workspace.isTrusted, trustGranted: false,
@@ -314,9 +314,10 @@ exports.runSuite = async function (vscode, directory, kind, life) {
       await step('K3', 'observed', observer.negative(from));
       await step('K2', 'observed', await observer.configure(folder, "/bin/sh -c 'exit 3'", 3));
       life.check();
-      await configuration().update('configureCommand', './missing-configure-tool', vscode.ConfigurationTarget.WorkspaceFolder);
+      const missingCommand = missingEmcmake ? 'emcmake cmake' : './missing-configure-tool';
+      await configuration().update('configureCommand', missingCommand, vscode.ConfigurationTarget.WorkspaceFolder);
       life.check();
-      await step('K4', 'observed', await observer.configure(folder, './missing-configure-tool', 127));
+      await step('K4', 'observed', await observer.configure(folder, missingCommand, 127));
       life.check();
       await configuration().update('configureCommand', 'exit 0', vscode.ConfigurationTarget.WorkspaceFolder);
       life.check();
@@ -330,6 +331,6 @@ exports.runSuite = async function (vscode, directory, kind, life) {
 exports.run = function () {
   const life = new Lifetime();
   return life.run(() => exports.runSuite(require('vscode'), process.env.LOKA_SMOKE_CELL,
-    process.env.LOKA_SMOKE_KIND, life), error => publish(process.env.LOKA_SMOKE_CELL,
+    process.env.LOKA_SMOKE_KIND, life, process.env.LOKA_SMOKE_MISSING_EMCMAKE === '1'), error => publish(process.env.LOKA_SMOKE_CELL,
     'error.json', {error: String(error.stack || error)}), process.env.LOKA_SMOKE_KIND === 'F' ? 1020000 : 180000);
 };

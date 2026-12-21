@@ -49,7 +49,7 @@ export type BuildPorts<E extends object> = Readonly<{
   saveScope(): SaveScope | undefined;
   /** Cost: Build per new idle window; one timer, cancelled once on replacement, coverage or shutdown. */
   after(ms: number, callback: () => void): () => void;
-  /** Cost: only after a Configure process fails; one host PATH lookup for its literal first word. */
+  /** Cost: only after a Configure process fails; at most one host PATH lookup for a bare emcmake launcher. */
   toolFound(word: string, cwd: string): Promise<boolean>;
   /** Cost: one status write; detail amends only the still-current operation’s report. */
   report(message: string, operation?: Operation, detail?: string): void;
@@ -57,23 +57,11 @@ export type BuildPorts<E extends object> = Readonly<{
   fault(error: unknown): void;
 }>;
 
-const shellWords = new Set(['source', '.', ':', 'cd', 'export', 'set', 'if', 'for', 'call', 'eval', 'exec',
-  'env', 'command', 'exit', 'echo', 'unset', 'alias', 'while', 'do', 'then', 'case', 'return', 'function', 'setlocal', 'rem']);
-
-/** Cost: scan only the first word; leave shell syntax to the task terminal. */
-function executableWord(command: string): string | undefined {
-  const match = /^\s*(?:"([^"]+)"|'([^']+)'|([^\s'"]+))(?=\s|$)/.exec(command);
-  const word = match && (match[1] ?? match[2] ?? match[3]);
-  if (word && /^[\p{L}\p{N}_.:/\\ +@-]+$/u.test(word) && !shellWords.has(word.toLowerCase())) return word;
-}
-
+/** Cost: match the bare launcher at the start, without parsing the task shell command. */
+const emcmakeWord = /^[ \t\r\n]*(emcmake(?:\.(?:bat|cmd|exe|py))?)(?=[ \t\r\n]|$)/i;
 const configureHelp = 'https://github.com/SimplySmirkySoftware/loka-vscode#if-configure-cannot-find-emcmake';
-function guidance(word: string): string {
-  return /(?:^|[\\/])emcmake(?:\.(?:bat|cmd|exe|py))?$/i.test(word)
-    ? 'Install and activate the Emscripten SDK. On Linux/macOS, source "<emsdk>/emsdk_env.sh". ' +
-      'On Windows, run emsdk_env.bat in Command Prompt. Start VS Code from that shell.'
-    : 'Check loka.preview.configureCommand in workspace settings and verify the executable path in the task terminal.';
-}
+const sdkGuidance = 'Install and activate the Emscripten SDK. On Linux/macOS, source "<emsdk>/emsdk_env.sh". ' +
+  'On Windows, run emsdk_env.bat in Command Prompt. Start VS Code from that shell.';
 
 /** Acquisition owns early end facts; the acquired identity selects its outcome. */
 export type BuildRun<E> = Readonly<{kind: 'IDLE' | 'DISPOSED'}
@@ -82,7 +70,7 @@ export type BuildRun<E> = Readonly<{kind: 'IDLE' | 'DISPOSED'}
   | {kind: 'RUNNING'; operation: Operation; execution: E}>;
 type Event<E> = Readonly<{kind: 'DISPOSE'} | Command | {kind: 'ANSWER'; yes: boolean} | {kind: 'SAVED'; scope: SaveScope} | {kind: 'WINDOW'; window: OpenWindow}
   | {kind: 'SETTLED'; request: Promise<void>} | {kind: 'WAKE'} | {kind: 'ACQUIRED'; execution: E}
-  | {kind: 'MISSING_TOOL'; operation: Operation; failure: string; word: string}
+  | {kind: 'MISSING_TOOL'; operation: Operation; failure: string}
   | {kind: 'REJECTED'; error: unknown} | {kind: 'PROCESS_ENDED'; execution: E; exit: number | undefined}
   | {kind: 'TASK_ENDED'; execution: E}>;
 
@@ -149,10 +137,10 @@ export function createBuild<E extends object>(ports: BuildPorts<E>) {
           }
         } else {
           const failure = name + ' failed: ' + String(exit);
-          const word = operation.kind === 'CONFIGURE' && executableWord(operation.command);
+          const word = operation.kind === 'CONFIGURE' && emcmakeWord.exec(operation.command)?.[1];
           ports.report(failure, word ? operation : undefined);
           if (word) void ports.toolFound(word, operation.cwd).then(found => {
-            if (!found) this.postAsync({kind: 'MISSING_TOOL', operation, failure, word});
+            if (!found) this.postAsync({kind: 'MISSING_TOOL', operation, failure});
           }, ports.fault);
         }
         wakeIfDue();
@@ -184,8 +172,9 @@ export function createBuild<E extends object>(ports: BuildPorts<E>) {
       };
       switch (event.kind) {
         case 'MISSING_TOOL': {
-          const message = event.failure + '; ' + event.word + " not found on VS Code's PATH";
-          ports.report(message, event.operation, message + '. ' + guidance(event.word) + '\n' + configureHelp);
+          if (this.run.kind !== 'IDLE') return;
+          const message = event.failure + "; emcmake not found on VS Code's PATH";
+          ports.report(message, event.operation, message + '. ' + sdkGuidance + '\n' + configureHelp);
           return;
         }
         case 'SAVED': {
