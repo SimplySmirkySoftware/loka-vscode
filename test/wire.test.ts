@@ -1114,8 +1114,8 @@ for (const later of ['STARTING', 'RUNNING', 'Build', 'Configure', 'dispose']) {
 
 test('explicit unusable SDK refuses Configure and still admits Build', t => {
   const f = fixture(t);
-  f.settings.emsdk = join(f.root, 'absent');
-  mkdirSync(f.settings.emsdk);
+  f.settings.emsdk = join(f.root, 'unactivated');
+  writeSdkLauncher(f.settings.emsdk);
   f.command('configure');
   assert.equal(f.tasks.length, 0);
   assert.equal(f.statuses.at(-1), 'Loka: Emscripten SDK not found at ' + f.settings.emsdk + '; check loka.preview.emsdk');
@@ -1139,6 +1139,7 @@ test('Configure and Build receive the SDK environment and only Configure logs di
   f.settings.emsdk = '.';
   f.settings.configureCommand = 'emcmake cmake';
   const compiler = writeSdkLauncher(f.root);
+  writeFileSync(join(f.root, '.emscripten'), '');
   const key = (windowsSdk && Object.keys(process.env).find(key => key.toUpperCase() === 'PATH')) || 'PATH';
   const directories = [f.root, compiler];
   if (process.env[key] !== undefined) directories.push(process.env[key]);
@@ -1157,6 +1158,7 @@ test('failed Configure probes the captured SDK PATH', async t => {
   const f = fixture(t);
   f.settings.emsdk = f.root;
   const compiler = writeSdkLauncher(f.root);
+  writeFileSync(join(f.root, '.emscripten'), '');
   f.settings.configureCommand = sdkLauncher + ' cmake';
   const probes: string[] = [];
   t.mock.method(promises, 'stat', async (file: string) => {

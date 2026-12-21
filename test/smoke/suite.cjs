@@ -326,6 +326,7 @@ exports.runSuite = async function (vscode, directory, kind, life) {
       const sdk = join(directory, 'fake sdk');
       const compiler = join(sdk, 'upstream', 'emscripten');
       await fs.mkdir(compiler, {recursive: true});
+      await fs.writeFile(join(sdk, '.emscripten'), '');
       await fs.writeFile(join(compiler, 'emcmake'), '#!/bin/sh\nprintf "%s\\n" "$EMSDK" "$EM_CONFIG" "$1" > "$EMSDK/ran" && exec "$@"\n', {mode: 0o755});
       await configuration().update('emsdk', sdk, vscode.ConfigurationTarget.WorkspaceFolder);
       const command = 'emcmake /bin/true';

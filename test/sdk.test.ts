@@ -6,25 +6,31 @@ import {join, posix, win32} from 'node:path';
 import {findSdk} from '../src/sdk.ts';
 import {toolFound} from '../src/configureTool.ts';
 
-test('missing launchers fall through in candidate order on Windows', () => {
+test('missing launchers and configs fall through in candidate order on Windows', () => {
   const probes: string[] = [];
   const sdk = findSdk('', 'D:\\home', {EMSDK: 'D:\\first'}, 'win32', (file, executable) => {
     assert.equal(executable, false);
     probes.push(file);
-    return file === 'C:\\emsdk\\upstream\\emscripten\\emcmake.bat';
+    return ['D:\\home\\emsdk\\upstream\\emscripten\\emcmake.bat', 'C:\\emsdk\\upstream\\emscripten\\emcmake.bat',
+      'C:\\emsdk\\.emscripten'].includes(file);
   }, () => []);
-  assert.deepEqual(probes, ['D:\\first', 'D:\\home\\emsdk', 'C:\\emsdk']
-    .map(root => root + '\\upstream\\emscripten\\emcmake.bat'));
+  assert.deepEqual(probes, [
+    'D:\\first\\upstream\\emscripten\\emcmake.bat',
+    'D:\\home\\emsdk\\upstream\\emscripten\\emcmake.bat', 'D:\\home\\emsdk\\.emscripten',
+    'C:\\emsdk\\upstream\\emscripten\\emcmake.bat', 'C:\\emsdk\\.emscripten',
+  ]);
   assert.equal(sdk.kind === 'found' && sdk.root, 'C:\\emsdk');
 });
 
-test('POSIX discovery requires an executable regular launcher', {skip: process.platform === 'win32'}, t => {
+test('POSIX discovery requires an executable regular launcher and a regular config', {skip: process.platform === 'win32'}, t => {
   const home = mkdtempSync(join(tmpdir(), 'loka-sdk-'));
   t.after(() => rmSync(home, {recursive: true, force: true}));
   const root = join(home, 'emsdk');
   const compiler = join(root, 'upstream', 'emscripten');
   const launcher = join(compiler, 'emcmake');
   mkdirSync(compiler, {recursive: true});
+  const config = join(root, '.emscripten');
+  writeFileSync(config, '', {mode: 0o644});
   const env = {EMSDK: join(home, 'missing'), EM_CONFIG: '/other/config', PATH: '/bin'};
   const search = () => findSdk('', home, env, 'linux');
   const absent = {kind: 'absent', searched: [env.EMSDK, root]};
@@ -35,6 +41,12 @@ test('POSIX discovery requires an executable regular launcher', {skip: process.p
   writeFileSync(launcher, '', {mode: 0o644});
   assert.deepEqual(search(), absent);
   chmodSync(launcher, 0o755);
+  rmSync(config);
+  assert.deepEqual(search(), absent);
+  mkdirSync(config);
+  assert.deepEqual(search(), absent);
+  rmSync(config, {recursive: true});
+  writeFileSync(config, '', {mode: 0o644});
   const sdk = search();
   assert.deepEqual(sdk, {kind: 'found', root, env: {
     PATH: [root, compiler, '/bin'].join(':'), EMSDK: root, EM_CONFIG: join(root, '.emscripten'),
@@ -68,7 +80,7 @@ test('automatic search stops at the first usable root', () => {
   const probes: string[] = [];
   const sdk = findSdk('', '/home/user', {EMSDK: '/first'}, 'linux', file => { probes.push(file); return true; });
   assert.equal(sdk.kind === 'found' && sdk.root, '/first');
-  assert.deepEqual(probes, ['/first/upstream/emscripten/emcmake']);
+  assert.deepEqual(probes, ['/first/upstream/emscripten/emcmake', '/first/.emscripten']);
 });
 
 for (const platform of ['win32', 'darwin'] as const) {
@@ -77,13 +89,14 @@ for (const platform of ['win32', 'darwin'] as const) {
   const root = windows ? 'D:\\sdk' : '/sdk';
   const launcherPath = path.join('upstream', 'emscripten', windows ? 'emcmake.bat' : 'emcmake');
   const launcher = path.join(root, launcherPath);
+  const config = path.join(root, '.emscripten');
   const python = (version: string) => path.join(root, 'python', version, windows ? 'python.exe' : 'bin/python3');
 
   test(platform + ' selects the last sorted usable bundled interpreter', () => {
     const listings: string[] = [];
     const sdk = findSdk(root, '', {}, platform, (file, executable) => {
-      assert.equal(executable, !windows);
-      return [launcher, python('a'), python('b')].includes(file);
+      assert.equal(executable, !windows && file !== config);
+      return [launcher, config, python('a'), python('b')].includes(file);
     }, directory => { listings.push(directory); return ['b', 'c', 'a']; });
     assert.deepEqual(listings, [path.join(root, 'python')]);
     assert.equal(sdk.kind === 'found' && sdk.env.EMSDK_PYTHON, python('b'));
@@ -101,7 +114,7 @@ for (const platform of ['win32', 'darwin'] as const) {
 
   test(platform + ' retains the SDK when bundled Python is unavailable', () => {
     for (const list of [() => { throw new Error('unreadable'); }, () => ['missing']]) {
-      const sdk = findSdk(root, '', {}, platform, file => file === launcher, list);
+      const sdk = findSdk(root, '', {}, platform, file => file === launcher || file === config, list);
       assert.ok(sdk.kind === 'found' && !Object.hasOwn(sdk.env, 'EMSDK_PYTHON'));
     }
   });

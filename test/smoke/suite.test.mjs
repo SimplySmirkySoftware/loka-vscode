@@ -1,3 +1,4 @@
+import {statSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import {join} from 'node:path';
 import test from 'node:test';
@@ -164,6 +165,7 @@ for (const kind of ['T3', 'R']) test('suite operations and files: ' + kind, {tim
       if (name === 'notifications.clearAll') selectionResolve();
       if (name === 'loka.preview.configure' && vscode.workspace.isTrusted) {
         if (command === 'emcmake /bin/true') {
+          assert.ok(statSync(join(sdk, '.emscripten')).isFile());
           assert.equal(spawnSync('emcmake', ['/bin/true'], {env: {EMSDK: sdk, EM_CONFIG: join(sdk, '.emscripten'), PATH: join(sdk, 'upstream', 'emscripten')}}).status, 0);
         }
         f.execution.task.execution.commandLine = command;

@@ -32,7 +32,7 @@ function bundledPython(root: string, platform: NodeJS.Platform, isFile: typeof u
   }
 }
 
-/** Cost: one launcher probe per distinct candidate, one optional Python search after success. */
+/** Cost: one launcher probe per distinct candidate, one config probe per usable launcher, one optional Python search after success. */
 export function findSdk(setting: string, home: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform,
   isFile = usableLauncher, list: (directory: string) => string[] = readdirSync): Sdk {
   const windows = platform === 'win32';
@@ -46,11 +46,13 @@ export function findSdk(setting: string, home: string, env: NodeJS.ProcessEnv, p
     searched.push(root);
     const compiler = path.join(root, 'upstream', 'emscripten');
     if (!isFile(path.join(compiler, windows ? 'emcmake.bat' : 'emcmake'), !windows)) continue;
+    const config = path.join(root, '.emscripten');
+    if (!isFile(config, false)) continue;
     const key = pathKey(env, windows);
     const directories = [root, compiler];
     if (env[key] !== undefined) directories.push(env[key]);
     const overrides: Record<string, string> = {
-      [key]: directories.join(path.delimiter), EMSDK: root, EM_CONFIG: path.join(root, '.emscripten'),
+      [key]: directories.join(path.delimiter), EMSDK: root, EM_CONFIG: config,
     };
     if (env.EMSDK_PYTHON === undefined && (windows || platform === 'darwin')) {
       const python = bundledPython(root, platform, isFile, list);
