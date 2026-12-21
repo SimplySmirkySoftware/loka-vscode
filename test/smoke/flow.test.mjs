@@ -184,7 +184,7 @@ test('F1–F10 suite and launcher share the existing file handshake end to end',
   const {mkdtemp, writeFile, rm} = await import('node:fs/promises');
   const {join} = await import('node:path');
   const {runSuite, Lifetime} = await import('./suite.cjs');
-  const {handshake, trustExpression} = await import('./run.mjs');
+  const {handshake, trustExpression, setupToastExpression} = await import('./run.mjs');
   const directory = await mkdtemp('/tmp/loka-flow-test-');
   const manifest = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8'));
   const catalog = {version: 1, apps: apps.map(a => ({...a, js: a.id + '.js'}))};
@@ -278,6 +278,7 @@ test('F1–F10 suite and launcher share the existing file handshake end to end',
         await new Promise(resolve => setTimeout(resolve, 5)); }
     }};
   const cdp = {async evaluate(expression) {
+    if (expression === setupToastExpression) return vscode.workspace.isTrusted && !calls.includes('loka.preview.configure');
     if (expression === trustExpression) { vscode.workspace.isTrusted = true; grant(); return true; }
     if (expression === statusExpression) return status;
     if (expression === editorExpression) return {panelVisible: terminal, editorFocus: !terminal};
@@ -365,7 +366,7 @@ test('CDP expressions are literal strings without interpolated values', async ()
   for (const file of ['observe.mjs', 'run.mjs']) {
     const source = await readFile(new URL(file, import.meta.url), 'utf8');
     const expressions = [...source.matchAll(/export const \w+Expression = `([^`]+)`;/g)];
-    assert.equal(expressions.length, file === 'observe.mjs' ? 4 : 3);
+    assert.equal(expressions.length, 4);
     for (const [, expression] of expressions) assert.ok(!expression.includes('${'));
   }
 });

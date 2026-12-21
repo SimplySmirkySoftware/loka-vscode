@@ -236,6 +236,9 @@ exports.runSuite = async function (vscode, directory, kind, life) {
         await step(cell);
         await flow.picker(vscode, life, step, cell, 0, true);
       };
+      // S borrows the fresh SDK workspace before F1 produces its first catalog.
+      await step('S', 'notification');
+      await life.command(vscode, 'notifications.clearAll');
       await entry('F1');
       await step('F1', 'observed', await observer.configure(folder, configuration().get('configureCommand'), 0, 60000));
       const apps = flow.fixture(JSON.parse(await fs.readFile(join(result.buildDirectory, 'loka-web-apps.json'), 'utf8')));

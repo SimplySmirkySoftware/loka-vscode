@@ -21,7 +21,11 @@ npm run place:clean -- /absolute/Workspace
 
 ## Getting started
 
-Open the Command Palette and run **Loka: Getting Started**. The walkthrough gives each step its own button.
+The first time you open a trusted Loka workspace without a preview catalog, VS Code asks **Set up the Loka preview?** Choose **Set up** to configure the project, select the first app, build it and open its preview. **Open the guide** takes you to the walkthrough. Dismissing the notification also counts as shown for that workspace.
+
+You can run **Loka: Set Up Preview** from the Command Palette at any time. It uses the configured build directory, skips Configure when the catalog is valid and keeps an existing selection. If a step fails, its diagnostic tells you where setup stopped and the walkthrough opens.
+
+For the manual steps, run **Loka: Getting Started**. The walkthrough gives each step its own button.
 
 1. **Check the Emscripten SDK** to see which SDK the tasks will use.
 2. **Configure** to generate the Web build catalog.

@@ -16,7 +16,7 @@ function fixture(t: {after(fn: () => void): void}, memento?: Parameters<typeof f
 }
 test('commands reach owners; panel options, resource roots, URI and task cwd are exact', async t => {
   const f = fixture(t);
-  assert.deepEqual([...f.commands.keys()], ['loka.preview.open', 'loka.preview.build', 'loka.preview.reload', 'loka.preview.configure', 'loka.preview.selectExample', 'loka.preview.selectSkin', 'loka.preview.thisFile', 'loka.preview.checkSdk', 'loka.preview.guide']);
+  assert.deepEqual([...f.commands.keys()], ['loka.preview.open', 'loka.preview.build', 'loka.preview.reload', 'loka.preview.configure', 'loka.preview.selectExample', 'loka.preview.selectSkin', 'loka.preview.thisFile', 'loka.preview.checkSdk', 'loka.preview.setUp', 'loka.preview.guide']);
   f.command('reload'); assert.equal(f.panels.length, 0);
   f.command('open'); f.command('open'); const p = f.panels[0];
   assert.equal(f.panels.length, 1); assert.equal(p.reveals, 1);
@@ -1259,4 +1259,121 @@ test('Select needs a committed picker choice and Open needs successful document 
   f.command('open');
   f.panels[1].receive('started', {status: 0});
   assert.deepEqual(f.dispatched.slice(1), [contextWrite('configured'), contextWrite('opened')]);
+});
+
+const setupShown = 'loka.preview.setupShown';
+const drainSetup = () => new Promise<void>(resolve => setImmediate(resolve));
+
+function firstOpen(t: {after(fn: () => void): void}, marker = 'cmake', preferences = new Map<string, unknown>()) {
+  const f = fakeHost('explicit', preferences);
+  t.after(f.cleanup);
+  unlinkSync(join(f.root, 'loka-web-apps.json'));
+  if (marker === 'cmake') {
+    mkdirSync(join(f.root, 'cmake'));
+    writeFileSync(join(f.root, 'cmake/LokaWebApp.cmake'), '');
+  } else writeFileSync(join(f.root, 'CMakeLists.txt'), marker);
+  const reads: string[] = [];
+  const activate = () => {
+    const activation = wire(f.api, f.context, path => { reads.push(path); return f.readText(path); }, f.isFile);
+    t.after(() => activation.dispose());
+    return activation;
+  };
+  return {...f, reads, activate};
+}
+
+for (const gate of ['untrusted', 'no folder', 'other project', 'catalog', 'shown']) {
+  test('first open suppressed by ' + gate, t => {
+    const f = firstOpen(t, gate === 'other project' ? 'project(plain)' : 'cmake');
+    if (gate === 'untrusted') f.trust(false);
+    if (gate === 'no folder') f.folders([]);
+    if (gate === 'catalog') { f.settings.buildDirectory = 'configured'; f.catalog(f.apps, join(f.root, 'configured')); }
+    if (gate === 'shown') f.preferences.set(setupShown, true);
+    f.activate();
+    assert.deepEqual(f.notifications, []);
+    assert.deepEqual(f.writes, []);
+    if (gate !== 'catalog') assert.deepEqual(f.catalogReads, []);
+  });
+}
+for (const marker of ['cmake', 'loka_add_web_app(Demo)', 'include(LokaWebApp.cmake)']) {
+  test('trust grant offers setup once for ' + marker, t => {
+    const f = firstOpen(t, marker);
+    f.trust(false); f.activate();
+    assert.equal(f.reads.length, 0);
+    f.trust(true); f.trust(true);
+    assert.equal(f.notifications.length, 1);
+    assert.equal(f.notifications[0].message, 'Set up the Loka preview?');
+    assert.deepEqual(f.notifications[0].buttons, ['Set up', 'Open the guide']);
+    assert.equal(f.reads.filter(path => path.endsWith('CMakeLists.txt')).length, marker === 'cmake' ? 0 : 1);
+  });
+}
+test('dismissal counts across reactivation and the memento is written before the answer', async t => {
+  const f = firstOpen(t); const activation = f.activate();
+  assert.deepEqual(f.writes.map(w => [w.key, w.value]), [[setupShown, true]]);
+  f.writes[0].commit(); f.writes[0].resolve(); f.notifications[0].answer();
+  await drainSetup(); activation.dispose();
+  const next = firstOpen(t, 'cmake', f.preferences); next.activate();
+  assert.deepEqual(next.notifications, []); assert.deepEqual(f.dispatched, []);
+});
+test('Open the guide dispatches the walkthrough without starting setup', async t => {
+  const f = firstOpen(t); f.activate(); f.notifications[0].answer('Open the guide'); await drainSetup();
+  assert.deepEqual(f.dispatched.at(-1), ['workbench.action.openWalkthrough', 'simplysmirkysoftware.loka-preview#getStarted']);
+  assert.deepEqual(f.tasks, []);
+});
+test('Set up configures, commits the first selection, builds and opens in order', async t => {
+  const f = firstOpen(t); f.activate(); f.notifications[0].answer('Set up'); await drainSetup();
+  const names = () => f.tasks.map(task => (task as {name: string}).name);
+  assert.deepEqual(names(), ['Configure']);
+  f.command('setUp'); assert.equal(f.statuses.at(-1), 'Loka: Build already active');
+  f.catalog(); const configure = {}; f.resolve(configure); f.ended(configure); await drainSetup();
+  assert.deepEqual(f.writes.map(w => w.value), [true, f.apps[0].id]);
+  f.command('setUp'); assert.equal(f.statuses.at(-1), 'Loka: Build already active');
+  assert.deepEqual(names(), ['Configure']);
+  f.writes[1].commit(); f.writes[1].resolve(); await drainSetup();
+  assert.deepEqual(names(), ['Configure', 'Build']); assert.equal(f.panels.length, 0);
+  const build = {}; f.resolve(build); f.ended(build); await drainSetup();
+  assert.equal(f.panels.length, 1); assert.match(f.panels[0].html, /FactoryA/);
+  assert.equal(f.picks.length, 0);
+});
+test('setup skips Configure and keeps the existing selection', async t => {
+  const f = fixture(t); f.preferences.set('loka.preview.example:' + f.folder.uri.toString(), f.apps[1].id);
+  f.command('setUp'); await drainSetup();
+  assert.equal(f.tasks.length, 1);
+  const task = f.tasks[0] as {name: string; execution: {args: string[]}};
+  assert.equal(task.name, 'Build'); assert.equal(task.execution.args.at(-1), f.apps[1].target);
+  assert.deepEqual(f.writes, []);
+  const build = {}; f.resolve(build); f.ended(build); await drainSetup();
+  assert.match(f.panels[0].html, /FactoryB/);
+});
+for (const step of ['Configure', 'Select Example', 'Build', 'Open']) {
+  test('setup stops and opens guide on failed ' + step, async t => {
+    const f = fixture(t);
+    if (step === 'Configure') unlinkSync(join(f.root, 'loka-web-apps.json'));
+    f.command('setUp'); await drainSetup();
+    if (step !== 'Configure') {
+      if (step === 'Select Example') f.writes[0].reject('storage');
+      else { f.writes[0].commit(); f.writes[0].resolve(); }
+      await drainSetup();
+    }
+    if (step !== 'Select Example') {
+      if (step === 'Configure') f.catalog(); // Even a partial catalog cannot resume a failed Configure.
+      const execution = {}; f.resolve(execution); f.ended(execution, step === 'Open' ? 0 : 9); await drainSetup();
+      if (step === 'Open') f.panels[0].receive('started', {status: 2});
+    }
+    assert.equal(f.statuses.at(-1), 'Loka: ' + (step === 'Open' ? 'Module start failed'
+      : step + ' failed: ' + (step === 'Select Example' ? 'storage' : '9')));
+    assert.equal(f.dispatched.filter(([name]) => name === 'workbench.action.openWalkthrough').length, 1);
+    assert.equal(f.tasks.length, step === 'Select Example' ? 0 : 1);
+    assert.equal(f.panels.length, step === 'Open' ? 1 : 0);
+    if (step === 'Configure') assert.deepEqual(f.writes, []);
+  });
+}
+test('setup preserves a picker choice already waiting for storage', async t => {
+  const f = fixture(t);
+  const select = f.command('selectExample');
+  f.picks[0].resolve(f.picks[0].items[1]); await drainSetup();
+  f.command('setUp'); await drainSetup();
+  assert.equal(f.tasks.length, 0); assert.equal(f.writes.length, 1);
+  f.writes[0].commit(); f.writes[0].resolve(); await select; await drainSetup();
+  assert.equal(f.writes.length, 1);
+  assert.equal((f.tasks[0] as {execution: {args: string[]}}).execution.args.at(-1), f.apps[1].target);
 });

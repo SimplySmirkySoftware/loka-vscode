@@ -43,6 +43,8 @@ export function fakeHost(memento: 'explicit' | 'eager' = 'explicit', preferences
   const panels: FakePanel[] = [], tasks: unknown[] = [];
   const processListeners: ((e: {execution: object; exitCode?: number}) => void)[] = [];
   const taskListeners: ((e: {execution: object}) => void)[] = [];
+  const notifications: {message: string; buttons: string[]; answer(label?: string): void}[] = [];
+  let grant: (() => void) | undefined;
   let trusted = true;
   let resolveTask!: (execution: object) => void;
   let rejectTask!: (error: unknown) => void;
@@ -73,6 +75,11 @@ export function fakeHost(memento: 'explicit' | 'eager' = 'explicit', preferences
     __esModule: false, // CommonJS __importStar probes this marker before copying exports.
     Disposable, TaskRevealKind: strict({Never: 3}), Uri: strict({file: uri}), ViewColumn: strict({Beside: 2}), StatusBarAlignment: strict({Left: 1}),
     workspace: strict({get isTrusted() { return trusted; }, workspaceFolders: [folder],
+      onDidGrantWorkspaceTrust(callback: () => void) {
+        grant = callback;
+        const sub = subscription('trust');
+        return {dispose() { grant = undefined; sub.dispose(); }};
+      },
       getWorkspaceFolder(document: ReturnType<typeof uri>): typeof folder | undefined {
         let owner: typeof folder | undefined;
         for (const candidate of this.workspaceFolders) {
@@ -104,6 +111,9 @@ export function fakeHost(memento: 'explicit' | 'eager' = 'explicit', preferences
       createStatusBarItem(alignment: number) { assert.equal(alignment, 1); return strict({
         ...subscription('status'), show() {}, set text(text: string) { use('status'); hooks.status(text); statuses.push(text); },
       }); },
+      showInformationMessage(message: string, ...buttons: string[]) {
+        return new Promise<string | undefined>(answer => notifications.push({message, buttons, answer}));
+      },
       showErrorMessage(message: string) { errors.push(message); return hooks.error(); },
       showQuickPick(items: typeof picks[0]['items']) { return new Promise((resolve, reject) => picks.push({items, resolve, reject})); },
       createWebviewPanel(type: string, title: string, column: number, options: unknown) {
@@ -113,6 +123,7 @@ export function fakeHost(memento: 'explicit' | 'eager' = 'explicit', preferences
     }),
     commands: strict({async executeCommand(name: string, ...args: unknown[]) {
       dispatched.push([name, ...args]);
+      await commands.get(name)?.();
     }, registerCommand(name: string, callback: () => void | Promise<void>) {
       assert.equal(commands.has(name), false); commands.set(name, callback); return subscription(name);
     }}),
@@ -152,10 +163,10 @@ export function fakeHost(memento: 'explicit' | 'eager' = 'explicit', preferences
     },
   })}) as unknown as vscode.ExtensionContext;
   return {api: api as unknown as typeof vscode, context, root, folder, hooks, subscriptions, panels, tasks, commands,
-    catalogReads, dispatched,
+    catalogReads, dispatched, notifications,
     isFile(file: string, executable: boolean) { return file.startsWith(root + sep) && usableLauncher(file, executable); },
     readText(file: string) {
-      catalogReads.push(file);
+      if (file.endsWith('loka-web-apps.json')) catalogReads.push(file);
       return readFileSync(file, 'utf8');
     },
     settings, apps, catalog, picks, writes, preferences, errors,
@@ -163,7 +174,7 @@ export function fakeHost(memento: 'explicit' | 'eager' = 'explicit', preferences
     save(path: string, scheme = 'file') { saveListener?.({uri: {...uri(path), scheme}}); },
     edit(path: string, scheme = 'file') { api.window.activeTextEditor = {document: {uri: {...uri(path), scheme}}}; },
     folders(values: typeof folder[]) { api.workspace.workspaceFolders = values; },
-    statuses, output, trust(value: boolean) { trusted = value; },
+    statuses, output, trust(value: boolean) { trusted = value; if (value) grant?.(); },
     command(name: string) { const command = commands.get('loka.preview.' + name); assert.ok(command); return command(); },
     resolve(execution: object) { resolveTask(execution); }, reject(error: unknown) { rejectTask(error); },
     ended(execution: object, exitCode = 0) { processListeners.forEach(f => f({execution, exitCode})); },

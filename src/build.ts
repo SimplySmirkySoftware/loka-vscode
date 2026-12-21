@@ -2,25 +2,29 @@ import {sdkSearchGuidance, type Sdk} from './sdk.ts';
 import type {App} from './catalog.ts';
 import {createMailbox} from './mailbox.ts';
 
-/** File build destination fixed at build acceptance, including the folder URI used for preferences. */
-export type FilePreview = Readonly<{app: App; skins?: readonly string[]; directory: string; folderUri: string}>;
+/** One setup invocation carries the guide destination through the task and preview owners. */
+export type SetUp = Readonly<{kind: 'SET_UP'; guide(): void}>;
+
+/** Preview destination fixed at build acceptance, including the folder URI used for preferences. */
+export type FilePreview = Readonly<{setup?: SetUp; app: App; skins?: readonly string[]; directory: string; folderUri: string}>;
 
 export type FileStart = Readonly<{kind: 'FILE'; cwd: string; folderUri: string; path: string; configured?: true}>;
 
+export type Resume = FileStart | Readonly<{kind: 'CONFIGURED_SETUP'; setup: SetUp; folderUri: string}>;
+type Prepared = Operation | Readonly<{message: string}>;
+type SelectedSetup = Readonly<{kind: 'SELECTED_SETUP'; display: FilePreview}>;
+export type Decision = SelectedSetup | Readonly<{message: string}> | (() => Prepared);
 export type PreviewOffer = Readonly<{
-  /** Cost: one eligible file start; one two-choice prompt. */
-  ask(): Promise<boolean>;
-  /** Cost: one accepted prompt; validate the captured folder and exclusively create one file. */
-  create(): Operation | Readonly<{message: string}>;
-  declined: string;
+  /** Cost: one scaffold prompt or serial selection request; deliver one admitted action. */
+  decide(): Promise<Decision>;
 }>;
 
 /** Immutable admitted task input, retained through acquisition and completion. */
-export type Operation = Readonly<{sdk: Sdk; cwd: string; origin: 'COMMAND' | 'SAVE'} & ({kind: 'CONFIGURE'; command: string; resume?: FileStart}
+export type Operation = Readonly<{sdk: Sdk; cwd: string; origin: 'COMMAND' | 'SAVE'} & ({kind: 'CONFIGURE'; command: string; resume?: Resume}
   | {kind: 'BUILD'; directory: string; target: string; display?: FilePreview})>;
 
-type Command = Readonly<{kind: Operation['kind']}> | FileStart;
-export type BuildStart = Command | Readonly<{kind: 'SAVE'}>;
+type Command = Readonly<{kind: Operation['kind']}> | Resume | SetUp;
+export type BuildStart = Command | SelectedSetup | Readonly<{kind: 'SAVE'}>;
 
 /** Wiring owns the panel lifetime marker, folder URI and resolved build directory. */
 export type SaveScope = Readonly<{panel: object; folder: string; directory: string}>;
@@ -64,10 +68,10 @@ const configureHelp = 'https://github.com/SimplySmirkySoftware/loka-vscode#if-co
 
 /** Acquisition owns early end facts; the acquired identity selects its outcome. */
 export type BuildRun<E> = Readonly<{kind: 'IDLE' | 'DISPOSED'}
-  | {kind: 'ASKING'; offer: PreviewOffer}
+  | {kind: 'ASKING'; start: BuildStart}
   | {kind: 'STARTING'; operation: Operation; early: ReadonlyArray<Readonly<{execution: E; exit: number | undefined; process: boolean}>>}
   | {kind: 'RUNNING'; operation: Operation; execution: E}>;
-type Event<E> = Readonly<{kind: 'DISPOSE'} | Command | {kind: 'ANSWER'; yes: boolean} | {kind: 'SAVED'; scope: SaveScope} | {kind: 'WINDOW'; window: OpenWindow}
+type Event<E> = Readonly<{kind: 'DISPOSE'} | Command | {kind: 'ANSWER'; decision: Decision} | {kind: 'SAVED'; scope: SaveScope} | {kind: 'WINDOW'; window: OpenWindow}
   | {kind: 'SETTLED'; request: Promise<void>} | {kind: 'WAKE'} | {kind: 'ACQUIRED'; execution: E}
   | {kind: 'MISSING_TOOL'; operation: Operation; failure: string; word: string}
   | {kind: 'REJECTED'; error: unknown} | {kind: 'PROCESS_ENDED'; execution: E; exit: number | undefined}
@@ -90,6 +94,8 @@ export function createBuild<E extends object>(ports: BuildPorts<E>) {
     }
     /** Cost: command once; posts one owner event. */
     start(kind: Operation['kind'] = 'BUILD'): void { this.mailbox.post({kind}); }
+    /** Cost: palette or notification once; post one intent. */
+    setUp(intent: SetUp): void { this.mailbox.post(intent); }
     /** Cost: admitted editor once; post the captured path and folder, no task scan. */
     startFile(cwd: string, folderUri: string, path: string): void {
       this.mailbox.post({kind: 'FILE', cwd, folderUri, path});
@@ -115,7 +121,11 @@ export function createBuild<E extends object>(ports: BuildPorts<E>) {
       const wakeIfDue = (): void => {
         if (this.demand?.window.kind === 'DUE') this.mailbox.post({kind: 'WAKE'});
       };
-      /** Cost: one reconciled or running end; publish once, resume at most one captured FILE after Configure. */
+      const setupOf = (operation: Operation) => operation.kind === 'BUILD' ? operation.display?.setup
+        : operation.resume?.kind === 'CONFIGURED_SETUP' ? operation.resume.setup : undefined;
+      const intentOf = (start: BuildStart) => start.kind === 'SET_UP' ? start
+        : start.kind === 'CONFIGURED_SETUP' ? start.setup : start.kind === 'SELECTED_SETUP' ? start.display.setup : undefined;
+      /** Cost: one reconciled or running end; publish once, resume at most one captured start after Configure. */
       const finish = (process: boolean, exit: number | undefined): void => {
         if (this.run.kind !== 'RUNNING') return;
         const operation = this.run.operation;
@@ -126,7 +136,7 @@ export function createBuild<E extends object>(ports: BuildPorts<E>) {
         else if (exit === 0) {
           if (operation.kind === 'CONFIGURE') {
             if (operation.resume) this.mailbox.post(operation.resume);
-            ports.report('Configured', 'configured');
+            ports.report('Configured', operation.resume?.kind === 'CONFIGURED_SETUP' ? undefined : 'configured');
           } else {
             ports.report('Built ' + operation.target);
             const request = ports.reload(operation.display);
@@ -143,18 +153,20 @@ export function createBuild<E extends object>(ports: BuildPorts<E>) {
             if (!found) this.postAsync({kind: 'MISSING_TOOL', operation, failure, word});
           }, ports.fault);
         }
+        if (!process || exit !== 0) setupOf(operation)?.guide();
         wakeIfDue();
       };
       /** Cost: one prepared result; start at most one native task or publish its diagnostic. */
-      const execute = (operation: Operation | Readonly<{message: string}>, start: BuildStart['kind']): void => {
+      const execute = (operation: Operation | Readonly<{message: string}>, start: BuildStart): void => {
         if ('message' in operation) {
-          if (start !== 'SAVE') ports.report(operation.message);
+          if (start.kind !== 'SAVE') ports.report(operation.message);
+          intentOf(start)?.guide();
           return;
         }
-        if (start === 'BUILD' && this.demand && !this.settling &&
+        if (start.kind === 'BUILD' && this.demand && !this.settling &&
             sameScope(this.demand.scope, ports.saveScope())) clearDemand();
         this.run = {kind: 'STARTING', operation, early: []};
-        if (operation.kind === 'BUILD' && operation.display) ports.fileAccepted(operation.display);
+        if (operation.kind === 'BUILD' && operation.display && !operation.display.setup) ports.fileAccepted(operation.display);
         let pending: PromiseLike<E>;
         try { pending = ports.execute(operation); }
         catch (error) { this.mailbox.post({kind: 'REJECTED', error}); return; }
@@ -164,11 +176,11 @@ export function createBuild<E extends object>(ports: BuildPorts<E>) {
       /** Cost: one admitted start; one preparation and at most one prompt or task. */
       const launch = (start: BuildStart): void => {
         const result = ports.prepare(start);
-        if ('ask' in result) {
-          this.run = {kind: 'ASKING', offer: result};
-          void result.ask().then(yes => this.postAsync({kind: 'ANSWER', yes}),
-            error => { ports.fault(error); this.postAsync({kind: 'ANSWER', yes: false}); });
-        } else execute(result, start.kind);
+        if ('decide' in result) {
+          this.run = {kind: 'ASKING', start};
+          void result.decide().then(decision => this.postAsync({kind: 'ANSWER', decision}),
+            error => this.postAsync({kind: 'ANSWER', decision: {message: String(error)}}));
+        } else execute(result, start);
       };
       switch (event.kind) {
         case 'MISSING_TOOL': {
@@ -192,11 +204,13 @@ export function createBuild<E extends object>(ports: BuildPorts<E>) {
         }
         case 'ANSWER': {
           if (this.run.kind !== 'ASKING') return;
-          const {offer} = this.run;
+          const {start} = this.run;
           this.run = {kind: 'IDLE'};
-          if (!event.yes) ports.report(offer.declined);
-          else if (!ports.admitted()) ports.report('Trust the workspace to build');
-          else execute(offer.create(), 'CONFIGURE');
+          const {decision} = event;
+          if (typeof decision !== 'function' && 'message' in decision) execute(decision, start);
+          else if (!ports.admitted()) execute({message: 'Trust the workspace to build'}, start);
+          else if (typeof decision === 'function') execute(decision(), start);
+          else launch(decision);
           wakeIfDue();
           return;
         }
@@ -217,9 +231,9 @@ export function createBuild<E extends object>(ports: BuildPorts<E>) {
           if (sameScope(scope, ports.saveScope())) launch({kind: 'SAVE'});
           return;
         }
-        case 'FILE': case 'BUILD': case 'CONFIGURE':
+        case 'SET_UP': case 'CONFIGURED_SETUP': case 'FILE': case 'BUILD': case 'CONFIGURE':
           if (this.run.kind !== 'IDLE') { ports.report('Build already active'); return; }
-          if (!ports.admitted()) { ports.report('Trust the workspace to build'); return; }
+          if (!ports.admitted()) { ports.report('Trust the workspace to build'); intentOf(event)?.guide(); return; }
           launch(event);
           return;
         case 'ACQUIRED': {
@@ -233,9 +247,11 @@ export function createBuild<E extends object>(ports: BuildPorts<E>) {
         }
         case 'REJECTED':
           if (this.run.kind !== 'STARTING') return;
+          const setup = setupOf(this.run.operation);
           const name = this.run.operation.kind === 'CONFIGURE' ? 'Configure' : 'Build';
           this.run = {kind: 'IDLE'};
           ports.report(name + ' failed: ' + String(event.error));
+          setup?.guide();
           wakeIfDue();
           return;
         case 'PROCESS_ENDED': case 'TASK_ENDED': {

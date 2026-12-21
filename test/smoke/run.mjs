@@ -15,8 +15,8 @@ const here = dirname(fileURLToPath(import.meta.url));
 export const extension = resolve(here, '../..');
 export const statuses = Object.freeze({R: 'Loka: Trust the workspace to preview',
   T3: 'Loka: Web catalog missing; run Configure', T2: 'Loka: Running', F: 'Loka: Running'});
-const cells = {F: 'F1 F2 F3 F4 F5 F6 F7 F8 F9 F10', R: 'R1 R3 R2 R4 R5', T3: 'T1 K3 K2 K4 K1 K5 G T3', T2: "T1' T2"};
-const allCells = "R1 R2 R3 R4 R5 T1 K3 K2 K4 K1 K5 G T3 T1' T2 F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 W WR";
+const cells = {F: 'S F1 F2 F3 F4 F5 F6 F7 F8 F9 F10', R: 'R1 R3 R2 R4 R5', T3: 'T1 K3 K2 K4 K1 K5 G T3', T2: "T1' T2"};
+const allCells = "R1 R2 R3 R4 R5 T1 K3 K2 K4 K1 K5 G T3 T1' T2 S F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 W WR";
 const manifest = JSON.parse(await readFile(join(extension, 'package.json'), 'utf8'));
 const commands = manifest.contributes.commands.map(item => item.command);
 export const pin = JSON.parse(await readFile(join(here, 'vscode-pin.json'), 'utf8'));
@@ -27,7 +27,7 @@ export function judge(cell, result, status, exit, {trusted = cell.kind !== 'R', 
   if (!result || typeof result !== 'object' || Array.isArray(result)) return ['Missing or malformed step facts'];
   if (Object.hasOwn(result, 'error')) errors.push('Suite error: ' + result.error);
   if (result.active !== true || !Array.isArray(result.commands)
-      || commands.length !== 9 || commands.some(id => !result.commands.includes(id))) errors.push('R1 activation/commands');
+      || commands.length !== 10 || commands.some(id => !result.commands.includes(id))) errors.push('R1 activation/commands');
   if (result.trustEnabled !== true || result.initialTrusted !== false) errors.push('Initial Workspace Trust');
   if (result.finalTrusted !== trusted || result.trustGranted !== trusted) errors.push('Trust outcome');
   if (!Array.isArray(result.folders) || result.folders.length !== 1 || result.folders[0] !== cell.workspace) errors.push('Workspace folder');
@@ -320,6 +320,10 @@ export const stepStatuses = Object.freeze({R3: 'Loka: Trust the workspace to bui
   R2: statuses.R, R4: 'Loka: Trust the workspace to build', K3: statuses.T3,
   K2: 'Loka: Configure failed: 3', K4: "Loka: Configure failed: 127; emcmake not found on VS Code's PATH",
   K1: 'Loka: Configured', K5: 'Loka: Configured', T3: statuses.T3, T2: statuses.T2});
+/** Cost: S samples the visible toast and both native actions in the fresh trusted F workspace. */
+export const setupToastExpression = `[...document.querySelectorAll('.notifications-toasts .notification-list-item')].some(row =>
+  row.getBoundingClientRect().height > 0 && row.querySelector('.notification-list-item-message')?.textContent.trim() === 'Set up the Loka preview?' &&
+  ['Set up', 'Open the guide'].every(label => [...row.querySelectorAll('.monaco-button')].some(button => button.textContent.trim() === label)))`;
 export const refusalText = 'Trust the workspace to select an example';
 // The page only reports what it shows; the comparison with refusalText happens in the launcher, so no value is spliced into evaluated code.
 export const toastExpression = `(() => ({text: [...document.querySelectorAll('.notifications-toasts .notification-list-item')].map(e => e.textContent).join('\\n'), picker: !!document.querySelector('.quick-input-widget')}))()`;
@@ -338,6 +342,11 @@ export async function observeFlow(owner, cell, cdp, name, phase, facts, apps, de
     }
     await observe(owner, read, value => pickerMatches(value, expected), expected, deadline, 'picker');
   };
+  if (name === 'S') {
+    await observe(owner, () => checked(() => cdp.evaluate(setupToastExpression)), visible => visible === true,
+      'first-open notification and both actions', deadline, 'S notification');
+    return apps;
+  }
   if (phase === 'entry') {
     if (facts.executions !== 0) throw new Error('Expected no running tasks; last read ' + facts.executions);
     await picker({closed: true});
