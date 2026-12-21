@@ -561,6 +561,14 @@ export async function copyFlowSource(lokaDir, destination) {
   }
 }
 
+const t3Shell = '/bin/sh';
+
+export function workspaceSettings(kind, buildDirectory, configureCommand) {
+  const settings = {'loka.preview.buildDirectory': buildDirectory, 'loka.preview.configureCommand': configureCommand};
+  if (kind === 'T3') settings['terminal.integrated.automationProfile.linux'] = {path: t3Shell};
+  return settings;
+}
+
 export async function main(env = process.env) {
   if (!env.LOKA_SMOKE_RUN_ROOT) throw new Error('LOKA_SMOKE_RUN_ROOT hand-off required');
   let executable, invalid;
@@ -590,7 +598,7 @@ export async function main(env = process.env) {
         const skins = kind === 'F' ? flow.skins(JSON.parse(await readFile(join(env.LOKA_DIR, 'tools/style-vocab.json'), 'utf8'))) : undefined;
         await mkdir(join(workspace, '.vscode'), {recursive: true});
         await mkdir(join(directory, 'user')); await mkdir(join(directory, 'ext'));
-        await writeFile(join(workspace, '.vscode/settings.json'), JSON.stringify({'loka.preview.buildDirectory': buildDirectory, 'loka.preview.configureCommand': configureCommand}));
+        await writeFile(join(workspace, '.vscode/settings.json'), JSON.stringify(workspaceSettings(kind, buildDirectory, configureCommand)));
         if (skins) await writeFile(join(directory, 'flow.json'), JSON.stringify({webSkins: skins}));
         owner.cellDirectory = directory;
         const args = [`--user-data-dir=${directory}/user`, `--extensions-dir=${directory}/ext`,
@@ -603,7 +611,7 @@ export async function main(env = process.env) {
           // This launch only runs shell controls. Keep the SDK environment for the separate F launch.
           childEnv.PATH = '/usr/bin:/bin';
           childEnv.VSCODE_CLI = '1';
-          const probe = spawnSync('/bin/sh', ['-c', 'command -v emcmake'], {env: childEnv});
+          const probe = spawnSync(t3Shell, ['-c', 'command -v emcmake'], {env: childEnv});
           if (probe.error || probe.status === null) throw probe.error ?? new Error('Cannot check T3 PATH');
           missingEmcmake = probe.status !== 0;
           childEnv.LOKA_SMOKE_MISSING_EMCMAKE = missingEmcmake ? '1' : '0';

@@ -321,12 +321,21 @@ test('Configure diagnoses only a matching failed process and uses the captured f
     assert.deepEqual(f.reports, [failure]);
     await tick();
     assert.deepEqual(f.reports, word !== 'emcmake.cmd'
-      ? [failure, failure + "; emcmake not found on VS Code's PATH"] : [failure]);
+      ? [failure, `${failure}; ${word} not found on VS Code's PATH`] : [failure]);
   }
   const f = fixture('emcmake', assert.fail), execution = {};
   f.build.start('CONFIGURE'); f.resolve(execution); await tick(); f.build.ended(execution, 0);
   f.build.start('BUILD'); f.resolve(execution); await tick(); f.build.ended(execution, 3);
   assert.deepEqual(f.reports, ['Configured', 'Build failed: 3']);
+});
+
+test('terminated Configure reports no exit code and skips the PATH lookup', async () => {
+  const probes: string[] = [];
+  const f = fixture('emcmake', word => { probes.push(word); return false; }), execution = {};
+  f.build.start('CONFIGURE'); f.resolve(execution); await tick();
+  f.build.ended(execution, undefined); await tick();
+  assert.deepEqual(probes, []);
+  assert.deepEqual(f.reports, ['Configure ended without an exit code']);
 });
 
 test('Configure launch rejection and processless completion identify the operation', async () => {

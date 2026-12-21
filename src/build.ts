@@ -70,7 +70,7 @@ export type BuildRun<E> = Readonly<{kind: 'IDLE' | 'DISPOSED'}
   | {kind: 'RUNNING'; operation: Operation; execution: E}>;
 type Event<E> = Readonly<{kind: 'DISPOSE'} | Command | {kind: 'ANSWER'; yes: boolean} | {kind: 'SAVED'; scope: SaveScope} | {kind: 'WINDOW'; window: OpenWindow}
   | {kind: 'SETTLED'; request: Promise<void>} | {kind: 'WAKE'} | {kind: 'ACQUIRED'; execution: E}
-  | {kind: 'MISSING_TOOL'; operation: Operation; failure: string}
+  | {kind: 'MISSING_TOOL'; operation: Operation; failure: string; word: string}
   | {kind: 'REJECTED'; error: unknown} | {kind: 'PROCESS_ENDED'; execution: E; exit: number | undefined}
   | {kind: 'TASK_ENDED'; execution: E}>;
 
@@ -123,6 +123,7 @@ export function createBuild<E extends object>(ports: BuildPorts<E>) {
         this.run = {kind: 'IDLE'};
         const name = operation.kind === 'CONFIGURE' ? 'Configure' : 'Build';
         if (!process) ports.report(name + ' ended without a process result');
+        else if (operation.kind === 'CONFIGURE' && exit === undefined) ports.report('Configure ended without an exit code');
         else if (exit === 0) {
           if (operation.kind === 'CONFIGURE') {
             if (operation.resume) this.mailbox.post(operation.resume);
@@ -140,7 +141,7 @@ export function createBuild<E extends object>(ports: BuildPorts<E>) {
           const word = operation.kind === 'CONFIGURE' && emcmakeWord.exec(operation.command)?.[1];
           ports.report(failure, word ? operation : undefined);
           if (word) void ports.toolFound(word, operation.cwd).then(found => {
-            if (!found) this.postAsync({kind: 'MISSING_TOOL', operation, failure});
+            if (!found) this.postAsync({kind: 'MISSING_TOOL', operation, failure, word});
           }, ports.fault);
         }
         wakeIfDue();
@@ -173,7 +174,7 @@ export function createBuild<E extends object>(ports: BuildPorts<E>) {
       switch (event.kind) {
         case 'MISSING_TOOL': {
           if (this.run.kind !== 'IDLE') return;
-          const message = event.failure + "; emcmake not found on VS Code's PATH";
+          const message = `${event.failure}; ${event.word} not found on VS Code's PATH`;
           ports.report(message, event.operation, message + '. ' + sdkGuidance + '\n' + configureHelp);
           return;
         }

@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {spawnSync} from 'node:child_process';
 import {judge, statuses, prerequisiteDecision, validateInputs, pin, RunOwner, handshake, main,
-  statusExpression, trustExpression, steps, stepStatuses, toastExpression, launchCells, extension, displayTaken, refusalText} from './run.mjs';
+  statusExpression, trustExpression, steps, stepStatuses, toastExpression, launchCells, workspaceSettings, extension, displayTaken, refusalText} from './run.mjs';
 
 const manifest = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8'));
 const cell = kind => ({kind, workspace: '/owned/ws', buildDirectory: '/owned/build', started: 0});
@@ -152,6 +152,11 @@ test('steps: trust once, ordered acks, fresh UI and next-step deadlines, K1 cont
     assert.equal(end - start, 10000, label);
   assert.deepEqual(f.calls.filter(c => /^step-/.test(c[0])).map(c => c[2] - c[1]),
     [40000, 15000, 15000, 45000, 45000, 45000, 15000]);
+});
+test('T3 pins its task automation shell to /bin/sh for K4', () => {
+  const profile = 'terminal.integrated.automationProfile.linux';
+  assert.deepEqual(workspaceSettings('T3', '/build', 'configure')[profile], {path: '/bin/sh'});
+  assert.equal(workspaceSettings('F', '/build', 'configure')[profile], undefined);
 });
 test('K4 requires the missing-emcmake hint when T3 starts without it on PATH', async () => {
   await fixture('T3', {missingEmcmake: true, k4Status: "Loka: Configure failed: 127; emcmake not found on VS Code's PATH"}).run();

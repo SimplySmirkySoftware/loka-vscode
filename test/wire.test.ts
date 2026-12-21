@@ -1071,7 +1071,7 @@ test('installed Configure guidance for bare emcmake', async t => {
   f.resolve(execution); await settle(); f.ended(execution, 1);
   assert.equal(f.statuses.at(-1), 'Loka: Configure failed: 1');
   await written;
-  const message = "Configure failed: 1; emcmake not found on VS Code's PATH";
+  const message = "Configure failed: 1; EmCmake.PY not found on VS Code's PATH";
   assert.equal(f.statuses.at(-1), 'Loka: ' + message);
   assert.equal(f.output.length, 1);
   assert.ok(f.output[0].startsWith(message));
