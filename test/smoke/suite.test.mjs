@@ -137,7 +137,7 @@ for (const kind of ['T3', 'R']) test('suite operations and files: ' + kind, {tim
   const life = new Lifetime(), f = tasksFixture(life);
   // runSuite creates its own observer using the same event ports.
   const calls = [], seen = [];
-  let grant, selectionResolve, command = 'exit 3', tab = false;
+  let grant, selectionResolve, command = "/bin/sh -c 'exit 3'", tab = false;
   const vscode = {...f.vscode, ConfigurationTarget: {WorkspaceFolder: 3},
     extensions: {getExtension() { return {isActive: true, async activate() {}}; }},
     workspace: {isTrusted: false, workspaceFolders: [f.folder],
@@ -161,7 +161,7 @@ for (const kind of ['T3', 'R']) test('suite operations and files: ' + kind, {tim
         f.execution.task.execution.commandLine = command;
         f.handlers.onDidStartTask({execution: f.execution});
         f.handlers.onDidStartTaskProcess({execution: f.execution, processId: 10});
-        f.handlers.onDidEndTaskProcess({execution: f.execution, exitCode: command === 'exit 3' ? 3 : 0});
+        f.handlers.onDidEndTaskProcess({execution: f.execution, exitCode: {"/bin/sh -c 'exit 3'": 3, './missing-configure-tool': 127, 'exit 0': 0}[command]});
       }
       return Promise.resolve();
     }}
@@ -169,7 +169,7 @@ for (const kind of ['T3', 'R']) test('suite operations and files: ' + kind, {tim
   const pending = life.run(() => runSuite(vscode, directory, kind, life), async error => { throw error; });
   pending.catch(() => {});
   try {
-    const total = 6;
+    const total = kind === 'T3' ? 7 : 6;
     for (let n = 0; n < total; n++) {
       let value;
       for (const deadline = Date.now() + 5000; !value;) {
@@ -189,7 +189,7 @@ for (const kind of ['T3', 'R']) test('suite operations and files: ' + kind, {tim
     }
     await pending;
     assert.deepEqual(seen, kind === 'T3'
-      ? ['T1/ready', 'T1/trusted', 'K3/observed', 'K2/observed', 'K1/observed', 'T3/observed']
+      ? ['T1/ready', 'T1/trusted', 'K3/observed', 'K2/observed', 'K4/observed', 'K1/observed', 'T3/observed']
       : ['R1/observed', 'R3/observed', 'R2/observed', 'R4/observed', 'R5/toast', 'R5/cleared']);
     assert.equal(calls.filter(c => c === 'loka.preview.open').length, 1);
     if (kind === 'R') assert.ok(calls.indexOf('notifications.clearAll') > calls.indexOf('loka.preview.selectExample'));

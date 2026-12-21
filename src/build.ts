@@ -49,10 +49,25 @@ export type BuildPorts<E extends object> = Readonly<{
   saveScope(): SaveScope | undefined;
   /** Cost: Build per new idle window; one timer, cancelled once on replacement, coverage or shutdown. */
   after(ms: number, callback: () => void): () => void;
-  report(message: string): void;
+  /** Cost: only after a Configure process fails; one host PATH lookup for its literal first word. */
+  toolFound(word: string, cwd: string): boolean;
+  /** Cost: one status per publication and one output line when a missing tool has guidance. */
+  report(message: string, detail?: string): void;
   /** Nonthrowing asynchronous fault sink. Cost: once per failed settlement drain. */
   fault(error: unknown): void;
 }>;
+
+/** Cost: one failed Configure; scan its first word and ask the host at most once. */
+function missingConfigureTool(command: string, cwd: string, found: BuildPorts<object>['toolFound']): string | undefined {
+  const match = /^\s*(?:"([^"]+)"|'([^']+)'|([^\s'"]+))(?=\s|$)/.exec(command);
+  const word = match && (match[1] ?? match[2] ?? match[3]);
+  if (!word || found(word, cwd)) return;
+  const hint = /(?:^|[\\/])emcmake(?:\.(?:bat|cmd|exe|py))?$/i.test(word)
+    ? 'install the Emscripten SDK and make it available to VS Code tasks'
+    : 'check loka.preview.configureCommand';
+  return word + ' not found; ' + hint;
+}
+
 /** Acquisition owns early end facts; the acquired identity selects its outcome. */
 export type BuildRun<E> = Readonly<{kind: 'IDLE' | 'DISPOSED'}
   | {kind: 'ASKING'; offer: PreviewOffer}
@@ -110,7 +125,8 @@ export function createBuild<E extends object>(ports: BuildPorts<E>) {
         if (this.run.kind !== 'RUNNING') return;
         const operation = this.run.operation;
         this.run = {kind: 'IDLE'};
-        if (!process) ports.report('Build ended without a process result');
+        const name = operation.kind === 'CONFIGURE' ? 'Configure' : 'Build';
+        if (!process) ports.report(name + ' ended without a process result');
         else if (exit === 0) {
           if (operation.kind === 'CONFIGURE') {
             if (operation.resume) this.mailbox.post(operation.resume);
@@ -123,8 +139,11 @@ export function createBuild<E extends object>(ports: BuildPorts<E>) {
               void request.then(() => this.postAsync({kind: 'SETTLED', request}));
             }
           }
+        } else {
+          const missing = operation.kind === 'CONFIGURE' && missingConfigureTool(operation.command, operation.cwd, ports.toolFound);
+          if (missing) ports.report(missing, missing + '. See README: If Configure cannot find emcmake.');
+          else ports.report(name + ' failed: ' + String(exit));
         }
-        else ports.report('Build failed: ' + String(exit));
         wakeIfDue();
       };
       /** Cost: one prepared result; start at most one native task or publish its diagnostic. */
@@ -207,8 +226,9 @@ export function createBuild<E extends object>(ports: BuildPorts<E>) {
         }
         case 'REJECTED':
           if (this.run.kind !== 'STARTING') return;
+          const name = this.run.operation.kind === 'CONFIGURE' ? 'Configure' : 'Build';
           this.run = {kind: 'IDLE'};
-          ports.report('Build failed: ' + String(event.error));
+          ports.report(name + ' failed: ' + String(event.error));
           wakeIfDue();
           return;
         case 'PROCESS_ENDED': case 'TASK_ENDED': {

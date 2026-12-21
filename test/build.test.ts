@@ -10,12 +10,16 @@ function prepare({kind}: BuildStart): Operation {
     : {kind, origin: 'COMMAND', cwd: '/workspace', command: 'configure'};
 }
 
-function fixture() {
+function fixture(command = 'configure', toolFound: (word: string, cwd: string) => boolean = () => true) {
   let trusted = true, calls = 0, reloads = 0;
   let resolve!: (value: object) => void, reject!: (reason: unknown) => void;
   let throws = false;
   const reports: string[] = [];
-  const build = createBuild({...noSaves, fileAccepted() {}, prepare, fault: () => {},
+  const build = createBuild({...noSaves, fileAccepted() {}, toolFound,
+    prepare(start) {
+      const op = prepare(start);
+      return op.kind === 'CONFIGURE' ? {...op, command} : op;
+    }, fault: () => {},
     admitted: () => trusted,
     execute() {
       ++calls;
@@ -263,7 +267,7 @@ test('old panel expiry cannot mature a replacement window; dispose cancels the c
   let scope = {panel: {}, folder: 'file:///workspace', directory: '/build'};
   let reads = 0;
   const tasks: Operation[] = [];
-  const build = createBuild({prepare, admitted: () => true, fileAccepted() {}, reload() {}, report() {},
+  const build = createBuild({toolFound: assert.fail, prepare, admitted: () => true, fileAccepted() {}, reload() {}, report() {},
     fault: assert.fail, saveScope() { ++reads; return scope; },
     after(ms, fire) {
       assert.equal(ms, 200);
@@ -287,7 +291,7 @@ for (const entry of ['command', 'timer']) test(entry + ' drain fault releases de
   const scope = {panel: {}, folder: 'folder', directory: '/build'}, error = Error('scope read');
   let fire!: () => void, cancels = 0, reads = 0;
   const faults: unknown[] = [];
-  const build = createBuild({prepare, fileAccepted() {}, reload() {}, report: assert.fail,
+  const build = createBuild({toolFound: assert.fail, prepare, fileAccepted() {}, reload() {}, report: assert.fail,
     admitted: () => true, execute: () => assert.fail('unexpected task'), fault: reason => faults.push(reason),
     saveScope() { ++reads; throw error; },
     after(_ms, callback) { fire = callback; return () => { ++cancels; }; },
@@ -298,4 +302,36 @@ for (const entry of ['command', 'timer']) test(entry + ' drain fault releases de
   fire(); build.start(); build.dispose();
   assert.equal(reads, 1); assert.equal(cancels, entry === 'command' ? 1 : 0);
   assert.deepEqual(faults, entry === 'timer' ? [error] : []);
+});
+
+test('Configure diagnoses only a matching failed process and uses the captured first word', async () => {
+  const sdk = 'install the Emscripten SDK and make it available to VS Code tasks';
+  for (const [command, word, result] of [
+    ['emcmake cmake', 'emcmake', 'emcmake not found; ' + sdk],
+    ['  "C:\\my tools\\emcmake.BAT" cmake', 'C:\\my tools\\emcmake.BAT', 'C:\\my tools\\emcmake.BAT not found; ' + sdk],
+    ["'my tool' arg", 'my tool', 'my tool not found; check loka.preview.configureCommand'],
+    ['tool arg', 'tool', 'Configure failed: 3'],
+    ['', '', 'Configure failed: 3'],
+  ]) {
+    const probes: string[][] = [];
+    const f = fixture(command, (name, cwd) => { probes.push([name, cwd]); return name === 'tool'; });
+    const execution = {};
+    f.build.start('CONFIGURE'); f.resolve(execution); await tick();
+    f.build.ended({}, 3);
+    assert.deepEqual(probes, []);
+    f.build.ended(execution, 3);
+    assert.deepEqual(probes, word ? [[word, '/workspace']] : []);
+    assert.deepEqual(f.reports, [result]);
+  }
+  const f = fixture('missing', assert.fail), execution = {};
+  f.build.start('CONFIGURE'); f.resolve(execution); await tick(); f.build.ended(execution, 0);
+  f.build.start('BUILD'); f.resolve(execution); await tick(); f.build.ended(execution, 3);
+  assert.deepEqual(f.reports, ['Configured', 'Build failed: 3']);
+});
+
+test('Configure launch rejection and processless completion identify the operation', async () => {
+  const f = fixture('missing', assert.fail), execution = {};
+  f.build.start('CONFIGURE'); f.reject(); await tick();
+  f.build.start('CONFIGURE'); f.resolve(execution); await tick(); f.build.taskEnded(execution);
+  assert.deepEqual(f.reports, ['Configure failed: Error: execution', 'Configure ended without a process result']);
 });

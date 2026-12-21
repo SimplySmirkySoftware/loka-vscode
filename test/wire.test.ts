@@ -1039,10 +1039,11 @@ test('Configure without a catalog row reports the registration diagnostic once',
 });
 test('failed scaffold Configure leaves the created preview and does not start Build', async t => {
   const f = scaffoldFixture(t);
+  f.settings.configureCommand = JSON.stringify(process.execPath);
   f.command('thisFile'); f.picks[0].resolve(f.picks[0].items[0]); await settle();
   const execution = {};
   f.resolve(execution); await settle(); f.ended(execution, 3);
-  assert.equal(f.statuses.at(-1), 'Loka: Build failed: 3');
+  assert.equal(f.statuses.at(-1), 'Loka: Configure failed: 3');
   assert.match(readFileSync(f.target, 'utf8'), /#include "Card.hpp"/);
   assert.equal(f.tasks.length, 1); assert.equal(f.panels.length, 0);
 });
@@ -1058,4 +1059,15 @@ test('v2 root component scaffolds at the catalog convention inside the first fol
   f.picks[0].resolve(f.picks[0].items[0]); await settle();
   assert.equal(readFileSync(join(f.root, 'previews/Card.cpp'), 'utf8'),
     '#include "WebPreviewEntry.hpp"\n#include "Card.hpp"\nLOKA_WEB_PREVIEW(Card)\n');
+});
+
+test('missing Configure tool reaches status and output with the README section', async t => {
+  const f = fixture(t);
+  f.settings.configureCommand = '"./missing sdk/emcmake.py" cmake';
+  f.command('configure'); f.settings.configureCommand = 'changed';
+  const execution = {};
+  f.resolve(execution); await settle(); f.ended(execution, 1);
+  const message = './missing sdk/emcmake.py not found; install the Emscripten SDK and make it available to VS Code tasks';
+  assert.equal(f.statuses.at(-1), 'Loka: ' + message);
+  assert.deepEqual(f.output, [message + '. See README: If Configure cannot find emcmake.']);
 });

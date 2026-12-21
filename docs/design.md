@@ -264,7 +264,7 @@ these cells using ordinary installed drivers (no extension development path).
 
 | Launch | Cells, in order | Observation |
 | --- | --- | --- |
-| T3 | T1, K3, K2, K1, T3 | Grant trust; Build with no catalog starts no task (two-second window); Configure `exit 3` fails; update the folder setting to `exit 0` and Configure succeeds; first Open reports missing catalog. |
+| T3 | T1, K3, K2, K4, K1, T3 | Grant trust; Build with no catalog starts no task (two-second window); Configure `/bin/sh -c 'exit 3'` reports exit 3; Configure with a missing tool names it; update the folder setting to `exit 0` and Configure succeeds; first Open reports missing catalog. |
 | R | R1, R3, R2, R4, R5 | Activation and six commands; Configure refusal; first Open refusal; Build refusal; Select Example refusal toast with no quick-input element, then successful command settlement after `notifications.clearAll`. No task starts throughout this suite. |
 | T2 | T1', T2 | Grant trust and first Open with the supplied built Web tree. |
 | F | F1–F10 | Configure, Build, first Open, Select Skin, Select Example, Build the selected example, Select Skin back to web, then successful and failing builds on save and creation of a component preview. |

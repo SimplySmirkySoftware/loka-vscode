@@ -15,8 +15,8 @@ const here = dirname(fileURLToPath(import.meta.url));
 export const extension = resolve(here, '../..');
 export const statuses = Object.freeze({R: 'Loka: Trust the workspace to preview',
   T3: 'Loka: Web catalog missing; run Configure', T2: 'Loka: Running', F: 'Loka: Running'});
-const cells = {F: 'F1 F2 F3 F4 F5 F6 F7 F8 F9 F10', R: 'R1 R3 R2 R4 R5', T3: 'T1 K3 K2 K1 T3', T2: "T1' T2"};
-const allCells = "R1 R2 R3 R4 R5 T1 K3 K2 K1 T3 T1' T2 F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 W WR";
+const cells = {F: 'F1 F2 F3 F4 F5 F6 F7 F8 F9 F10', R: 'R1 R3 R2 R4 R5', T3: 'T1 K3 K2 K4 K1 T3', T2: "T1' T2"};
+const allCells = "R1 R2 R3 R4 R5 T1 K3 K2 K4 K1 T3 T1' T2 F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 W WR";
 const manifest = JSON.parse(await readFile(join(extension, 'package.json'), 'utf8'));
 const commands = manifest.contributes.commands.map(item => item.command);
 export const pin = JSON.parse(await readFile(join(here, 'vscode-pin.json'), 'utf8'));
@@ -311,14 +311,15 @@ function cdpConnection(owner, target) {
 /** One table owns order and next-step budgets. Facts remain suite-owned. */
 export const steps = Object.freeze({
   T3: [['T1', 'ready'], ['T1', 'trusted'], ['K3', 'observed'], ['K2', 'observed', 45000],
-    ['K1', 'observed', 45000], ['T3', 'observed']],
+    ['K4', 'observed', 45000], ['K1', 'observed', 45000], ['T3', 'observed']],
   R: [['R1', 'observed'], ['R3', 'observed'], ['R2', 'observed'], ['R4', 'observed'],
     ['R5', 'toast'], ['R5', 'cleared']],
   T2: [["T1'", 'ready'], ["T1'", 'trusted'], ['T2', 'observed']]
 });
 export const stepStatuses = Object.freeze({R3: 'Loka: Trust the workspace to build',
   R2: statuses.R, R4: 'Loka: Trust the workspace to build', K3: statuses.T3,
-  K2: 'Loka: Build failed: 3', K1: 'Loka: Configured', T3: statuses.T3, T2: statuses.T2});
+  K2: 'Loka: Configure failed: 3', K4: 'Loka: ./missing-configure-tool not found; check loka.preview.configureCommand',
+  K1: 'Loka: Configured', T3: statuses.T3, T2: statuses.T2});
 export const refusalText = 'Trust the workspace to select an example';
 // The page only reports what it shows; the comparison with refusalText happens in the launcher, so no value is spliced into evaluated code.
 export const toastExpression = `(() => ({text: [...document.querySelectorAll('.notifications-toasts .notification-list-item')].map(e => e.textContent).join('\\n'), picker: !!document.querySelector('.quick-input-widget')}))()`;
@@ -447,7 +448,7 @@ export async function handshake(owner, cell, files, connect = connectCDP) {
         trusted: phase !== 'ready' && cell.kind !== 'R', panel: ['R2', 'T3', 'T2'].includes(name)
       });
       if (invalid.length) throw new Error(invalid.join('; '));
-      if (['K1', 'K2'].includes(name) && (facts.starts !== 1 || facts.exit !== (name === 'K1' ? 0 : 3)))
+      if (['K1', 'K2', 'K4'].includes(name) && (facts.starts !== 1 || facts.exit !== ({K1: 0, K2: 3, K4: 127}[name])))
         throw new Error('Task outcome');
       if ((cell.kind === 'R' || name === 'K3') && (facts.starts !== 0 || facts.executions !== 0))
         throw new Error('Unexpected task start');
@@ -583,7 +584,7 @@ export async function main(env = process.env) {
         const workspace = join(directory, 'ws');
         const buildDirectory = kind === 'T2' ? env.LOKA_WEB_BUILD : join(directory, kind === 'F' ? 'web-build' : 'missing-build');
         if (kind === 'F') await copyFlowSource(env.LOKA_DIR, workspace);
-        const configureCommand = kind === 'F' ? `emcmake cmake -S ${shellQuote(workspace)} --preset web -B ${shellQuote(buildDirectory)}` : 'exit 3';
+        const configureCommand = kind === 'F' ? `emcmake cmake -S ${shellQuote(workspace)} --preset web -B ${shellQuote(buildDirectory)}` : "/bin/sh -c 'exit 3'";
         const skins = kind === 'F' ? flow.skins(JSON.parse(await readFile(join(env.LOKA_DIR, 'tools/style-vocab.json'), 'utf8'))) : undefined;
         await mkdir(join(workspace, '.vscode'), {recursive: true});
         await mkdir(join(directory, 'user')); await mkdir(join(directory, 'ext'));

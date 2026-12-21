@@ -35,6 +35,13 @@ For a header such as `src/Card.hpp` or `src/Card.h` that defines a non-template 
 
 The defaults are `loka.preview.buildDirectory = build/wasm/web` and `loka.preview.configureCommand = emcmake cmake --preset web`. Make emsdk available to VS Code tasks. For an app with a different build layout, set both values in the app workspace so Configure writes the catalog where Preview reads it. With a preview open, saving a C/C++ or CMake file can rebuild the selection. Set `loka.preview.buildOnSave` to `false` to disable this.
 
+### If Configure cannot find emcmake
+
+- **Linux and macOS** — Run `source <emsdk>/emsdk_env.sh` in your shell before starting VS Code from that shell. Alternatively, set `loka.preview.configureCommand` to a command that sources the script before running `emcmake` in the same shell.
+- **Windows** — Run `emsdk_env.bat` in a Command Prompt and start VS Code from that prompt. For a persistent environment, use `emsdk activate <version> --permanent` and restart VS Code with the updated environment.
+
+Configure always runs the configured task after admission. Only after a failure does the extension look up the first word on the extension host’s PATH (or check an explicit path from the task folder). The task shell may have a different PATH or supply a builtin. Its terminal shows the actual error.
+
 ## Develop and test
 
 After `npm ci`, run the source suite with **`npm test`** from the root. These checks run independently of the framework:

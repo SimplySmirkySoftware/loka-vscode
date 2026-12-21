@@ -312,7 +312,11 @@ exports.runSuite = async function (vscode, directory, kind, life) {
       await life.command(vscode, 'loka.preview.build');
       await life.pause(2000);
       await step('K3', 'observed', observer.negative(from));
-      await step('K2', 'observed', await observer.configure(folder, 'exit 3', 3));
+      await step('K2', 'observed', await observer.configure(folder, "/bin/sh -c 'exit 3'", 3));
+      life.check();
+      await configuration().update('configureCommand', './missing-configure-tool', vscode.ConfigurationTarget.WorkspaceFolder);
+      life.check();
+      await step('K4', 'observed', await observer.configure(folder, './missing-configure-tool', 127));
       life.check();
       await configuration().update('configureCommand', 'exit 0', vscode.ConfigurationTarget.WorkspaceFolder);
       life.check();

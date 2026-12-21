@@ -10,6 +10,7 @@ import {currentSkin} from './skin.ts';
 import {legacySkinNames} from './skins.ts';
 import type {FilePreview, FileStart, PreviewOffer, SaveScope} from './build.ts';
 import {createSelection} from './selection.ts';
+import {toolFound} from './configureTool.ts';
 import {createBuild} from './build.ts';
 
 type PanelAdapter = PreviewPanel & Readonly<{
@@ -202,7 +203,12 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext,
       },
     };
   };
-  const build = createBuild<vscode.TaskExecution>({admitted, fault, report, saveScope,
+  const build = createBuild<vscode.TaskExecution>({admitted, fault, toolFound, saveScope,
+    /** Cost: one task report writes one status and, for a missing tool, one output line. */
+    report(message, detail) {
+      report(message);
+      if (detail) output.appendLine(detail);
+    },
     /** Cost: Build once per idle window; schedule one activation timer, no rows. */
     after(ms, callback) {
       const timer = setTimeout(callback, ms);
