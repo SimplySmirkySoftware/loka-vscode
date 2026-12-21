@@ -265,12 +265,17 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext,
       return () => clearTimeout(timer);
     },
     fileAccepted: display => selection.admit(display),
-    /** Cost: one successful build; file builds save one preference and open or reveal once. */
+    /** Cost: one successful build; setup compares one committed identity, file builds save one preference. */
     reload(display) {
       complete('built');
       if (!display) { reload(); return; }
+      if (display.setup && selection.read(display.folderUri) !== display.app.id) return;
       if (!admitted()) { report('Trust the workspace to preview'); display.setup?.guide(); return; }
-      if (display.setup) { open(display); return; }
+      if (display.setup) {
+        try { open(display); }
+        catch (error) { report('Open failed: ' + String(error)); display.setup.guide(); }
+        return;
+      }
       return selection.request(display.folderUri, display.app.id, {kind: 'FILE_BUILD', destination: display}).then(() => {}, fault);
     },
     /** Cost: admitted idle start once; one SDK search per prepared task, Build also prepares one row. */
@@ -434,8 +439,10 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext,
     if (!admitted() || !workspace || context.workspaceState.get(shown)) return;
     const cwd = workspace.uri.fsPath;
     if (!isFile(resolve(cwd, 'cmake/LokaWebApp.cmake'), false)) {
-      try { if (!/loka_add_web_app|LokaWebApp\.cmake/.test(readText(resolve(cwd, 'CMakeLists.txt')))) return; }
-      catch { return; }
+      try {
+        const source = readText(resolve(cwd, 'CMakeLists.txt'));
+        if (!/loka_add_web_app/i.test(source) && !source.includes('LokaWebApp.cmake')) return;
+      } catch { return; }
     }
     if (catalog(workspace.uri).value.kind === 'catalog') return;
     const answer = api.window.showInformationMessage('Set up the Loka preview?', 'Set up', 'Open the guide');

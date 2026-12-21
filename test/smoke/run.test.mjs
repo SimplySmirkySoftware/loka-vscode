@@ -239,7 +239,7 @@ test('shell Node bootstrap optional and required branches', async () => {
         const run = spawnSync('/bin/bash', [join(extension, 'scripts/test/VscodeLokaSmokeTest.sh')],
           {env: {LOKA_DIR: '/fixture/loka', PATH: directory, [required]: '1'}, encoding: 'utf8'});
         assert.equal(run.status, required ? 1 : 77, run.stdout + run.stderr);
-        assert.match(run.stdout, /R1 R2 R3 R4 R5 T1 K3 K2 K4 K1 K5 G T3 T1' T2 S F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 W WR:/);
+        assert.match(run.stdout, /R1 R2 R3 R4 R5 T1 K3 K2 K4 K1 K5 G T3 T1' T2 S F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 S2 W WR:/);
       }
     }
   } finally { await rm(directory, {recursive: true, force: true}); }
@@ -287,7 +287,7 @@ test('unaudited Node prerequisite gives the exact reason', () => {
     const decision = prerequisiteDecision({...facts, node: '25.0.0'},
       {...env, LOKA_REQUIRE_VSCODE_SMOKE: required ? '1' : '0'});
     assert.equal(decision.code, required ? 1 : 77);
-    assert.equal(decision.lines[0], `[${required ? 'fail' : 'skip'}] R1 R2 R3 R4 R5 T1 K3 K2 K4 K1 K5 G T3 T1' T2 S F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 W WR: Node 25.0.0 is not in the audited list for child-signal ordering`);
+    assert.equal(decision.lines[0], `[${required ? 'fail' : 'skip'}] R1 R2 R3 R4 R5 T1 K3 K2 K4 K1 K5 G T3 T1' T2 S F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 S2 W WR: Node 25.0.0 is not in the audited list for child-signal ordering`);
   }
 });
 test('display selection skips live locks and admits stale or absent locks', async () => {
@@ -330,14 +330,14 @@ for (const missing of [['emcmake'], ['cmake'], ['emcmake', 'cmake']]) test('F pr
       {...env, LOKA_REQUIRE_VSCODE_FLOW: required ? '1' : '0'});
     assert.equal(decision.code, required ? 1 : 0);
     assert.equal(decision.flow, false);
-    assert.equal(decision.lines.at(-1), `[${required ? 'fail' : 'skip'}] S F1 F2 F3 F4 F5 F6 F7 F8 F9 F10: ${missing.map(k => k + ' not found').join(', ')}`);
+    assert.equal(decision.lines.at(-1), `[${required ? 'fail' : 'skip'}] S F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 S2: ${missing.map(k => k + ' not found').join(', ')}`);
   }
 });
 test('flow launch follows T3 R T2 and does not need runtime build input', async () => {
   for (const runtime of [false, true]) {
     const order = [];
     await launchCells(runtime, async kind => order.push(kind), () => {}, true);
-    assert.deepEqual(order, runtime ? ['T3', 'R', 'T2', 'F'] : ['T3', 'R', 'F']);
+    assert.deepEqual(order, runtime ? ['T3', 'R', 'T2', 'F', 'S2'] : ['T3', 'R', 'F', 'S2']);
     assert.equal(prerequisiteDecision(facts, {...env, LOKA_WEB_BUILD: '', LOKA_REQUIRE_VSCODE_FLOW: '1'}).code, 0);
   }
 });

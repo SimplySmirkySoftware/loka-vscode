@@ -180,11 +180,13 @@ test('webview expression reacquires active-frame and requires a body, including 
   assert.equal(reads, 5);
 });
 
-test('F1–F10 suite and launcher share the existing file handshake end to end', {...needsSkins, timeout: 15000}, async () => {
+for (const scenario of ['F1–F10', 'S2', 'S2 missing commit', 'S2 stale document', 'S2 failed Build']) {
+test(scenario + ' suite and launcher share the file handshake end to end', {...needsSkins, timeout: 15000}, async () => {
+  const kind = scenario === 'F1–F10' ? 'F' : 'S2';
   const {mkdtemp, writeFile, rm} = await import('node:fs/promises');
   const {join} = await import('node:path');
   const {runSuite, Lifetime} = await import('./suite.cjs');
-  const {handshake, trustExpression, setupToastExpression} = await import('./run.mjs');
+  const {handshake, trustExpression, setupToastExpression, clickSetupExpression, steps} = await import('./run.mjs');
   const directory = await mkdtemp('/tmp/loka-flow-test-');
   const manifest = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8'));
   const catalog = {version: 1, apps: apps.map(a => ({...a, js: a.id + '.js'}))};
@@ -231,6 +233,12 @@ test('F1–F10 suite and launcher share the existing file handshake end to end',
     extensions: {getExtension() { return {isActive: true, async activate() {}}; }},
     commands: {async getCommands() { return manifest.contributes.commands.map(c => c.command); }, async executeCommand(name) {
       calls.push(name);
+      if (name === 'loka.preview.reload') {
+        const reordered = JSON.parse(await readFile(join(directory, 'loka-web-apps.json'), 'utf8'));
+        assert.equal(reordered.apps[0].id, apps[1].id);
+        if (scenario === 'S2 missing commit') selected = 1;
+        if (scenario !== 'S2 stale document') version++;
+      }
       if (name === 'loka.preview.thisFile') {
         assert.equal(vscode.window.activeTextEditor.document, header);
         pickerUI = ui(['Create ' + flow.scaffoldSource, 'Cancel']);
@@ -273,11 +281,29 @@ test('F1–F10 suite and launcher share the existing file handshake end to end',
   const own = {abort: new AbortController(), cellDirectory: directory,
     check() { this.abort.signal.throwIfAborted(); }, limit: async p => p,
     async wait(read, deadline, label) {
+      if (label === 'setup preview' && ['S2 missing commit', 'S2 stale document'].includes(scenario)) deadline = Date.now() + 100;
       for (;;) { this.check(); const value = await read(); if (value) return value;
         if (Date.now() > deadline) throw new Error(label + ' timed out');
         await new Promise(resolve => setTimeout(resolve, 5)); }
     }};
   const cdp = {async evaluate(expression) {
+    if (expression === clickSetupExpression) {
+      assert.equal(vscode.workspace.isTrusted, true);
+      let clicked = false;
+      const button = {textContent: 'Set up', getBoundingClientRect: () => ({height: 20}), click() { clicked = true; }};
+      const row = {querySelector: () => ({textContent: 'Set up the Loka preview?'}), querySelectorAll: () => [button]};
+      assert.equal(runInNewContext(expression, {document: {querySelectorAll: () => [row]}}), true);
+      assert.ok(clicked);
+      await writeFile(join(directory, 'loka-web-apps.json'), JSON.stringify(catalog));
+      for (const name of ['Configure', 'Build']) {
+        const execution = {task: {name, scope: folder, source: 'Loka', definition: {type: 'loka'},
+          execution: name === 'Configure' ? new ShellExecution() : new ProcessExecution()}};
+        handlers.onDidStartTask({execution});
+        handlers.onDidEndTaskProcess({execution, exitCode: name === 'Build' && scenario === 'S2 failed Build' ? 3 : 0});
+      }
+      panel = true; status = 'Loka: Running';
+      return true;
+    }
     if (expression === setupToastExpression) return vscode.workspace.isTrusted && !calls.includes('loka.preview.configure');
     if (expression === trustExpression) { vscode.workspace.isTrusted = true; grant(); return true; }
     if (expression === statusExpression) return status;
@@ -293,16 +319,25 @@ test('F1–F10 suite and launcher share the existing file handshake end to end',
       x: rows.find(r => r.name === skin).spacing[2],
       y: rows.find(r => r.name === skin).spacing[2], width: 10, height: 10, visible: true}]};
   }};
-  const suite = life.run(() => runSuite(vscode, directory, 'F', life), async error => {
+  const suite = life.run(() => runSuite(vscode, directory, kind, life), async error => {
     await writeFile(join(directory, 'error.json'), JSON.stringify({error: error.message}));
   });
   suite.catch(() => {});
   own.code = {closed: suite.then(() => ({code: 0}))};
+  own.code.closed.catch(() => {});
   try {
-    await handshake(own, {kind: 'F', workspace: folder.uri.fsPath, buildDirectory: directory, skins: rows, started: Date.now()}, {
+    const result = handshake(own, {kind, workspace: folder.uri.fsPath, buildDirectory: directory, skins: rows, started: Date.now()}, {
       async read(name) { try { return await readFile(join(directory, name), 'utf8'); } catch (e) { if (e.code === 'ENOENT') return undefined; throw e; } },
       async go(n) { acks.push(n); await writeFile(join(directory, 'go-' + n), ''); }
     }, async () => cdp);
+    if (['S2 missing commit', 'S2 stale document'].includes(scenario)) return await assert.rejects(result, /S2\/selected: setup preview timed out/);
+    if (scenario === 'S2 failed Build') return await assert.rejects(result, /Expected both setup task executions to exit 0/);
+    await result;
+    if (kind === 'S2') {
+      assert.equal(acks.length, steps.S2.length);
+      assert.deepEqual(calls, ['workbench.trust.manage', 'loka.preview.reload']);
+      return;
+    }
     assert.equal(acks.length, flow.plan(rows).length);
     assert.equal(scaffoldReads, 2);
     assert.equal(calls.filter(c => c === 'loka.preview.build').length, 2);
@@ -311,6 +346,7 @@ test('F1–F10 suite and launcher share the existing file handshake end to end',
     assert.equal(skin, 'web'); assert.equal(selected, 1);
   } finally { life.terminal = true; for (const timer of life.timers) clearTimeout(timer); await rm(directory, {recursive: true, force: true}); }
 });
+}
 
 test('workbench probe distinguishes a detached, hidden or zero-sized panel from a visible one', () => {
   const panels = [];
@@ -366,7 +402,7 @@ test('CDP expressions are literal strings without interpolated values', async ()
   for (const file of ['observe.mjs', 'run.mjs']) {
     const source = await readFile(new URL(file, import.meta.url), 'utf8');
     const expressions = [...source.matchAll(/export const \w+Expression = `([^`]+)`;/g)];
-    assert.equal(expressions.length, 4);
+    assert.equal(expressions.length, file === 'run.mjs' ? 5 : 4);
     for (const [, expression] of expressions) assert.ok(!expression.includes('${'));
   }
 });

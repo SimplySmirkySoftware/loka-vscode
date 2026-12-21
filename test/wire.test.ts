@@ -1281,9 +1281,10 @@ function firstOpen(t: {after(fn: () => void): void}, marker = 'cmake', preferenc
   return {...f, reads, activate};
 }
 
-for (const gate of ['untrusted', 'no folder', 'other project', 'catalog', 'shown']) {
+for (const gate of ['untrusted', 'no folder', 'other project', 'wrong filename case', 'catalog', 'shown']) {
   test('first open suppressed by ' + gate, t => {
-    const f = firstOpen(t, gate === 'other project' ? 'project(plain)' : 'cmake');
+    const f = firstOpen(t, gate === 'other project' ? 'project(plain)'
+      : gate === 'wrong filename case' ? 'include(lokawebapp.cmake)' : 'cmake');
     if (gate === 'untrusted') f.trust(false);
     if (gate === 'no folder') f.folders([]);
     if (gate === 'catalog') { f.settings.buildDirectory = 'configured'; f.catalog(f.apps, join(f.root, 'configured')); }
@@ -1294,7 +1295,7 @@ for (const gate of ['untrusted', 'no folder', 'other project', 'catalog', 'shown
     if (gate !== 'catalog') assert.deepEqual(f.catalogReads, []);
   });
 }
-for (const marker of ['cmake', 'loka_add_web_app(Demo)', 'include(LokaWebApp.cmake)']) {
+for (const marker of ['cmake', 'loka_add_web_app(Demo)', 'LOKA_ADD_WEB_APP(Demo)', 'include(LokaWebApp.cmake)']) {
   test('trust grant offers setup once for ' + marker, t => {
     const f = firstOpen(t, marker);
     f.trust(false); f.activate();
@@ -1377,3 +1378,35 @@ test('setup preserves a picker choice already waiting for storage', async t => {
   assert.equal(f.writes.length, 1);
   assert.equal((f.tasks[0] as {execution: {args: string[]}}).execution.args.at(-1), f.apps[1].target);
 });
+
+for (const panel of ['absent', 'open']) {
+  test('superseded setup leaves the panel ' + panel, async t => {
+    const f = fixture(t);
+    if (panel === 'open') f.command('open');
+    f.command('setUp'); await drainSetup();
+    f.writes[0].commit(); f.writes[0].resolve(); await drainSetup();
+    const build = {}; f.resolve(build); await drainSetup();
+    const pick = f.command('selectExample');
+    f.picks[0].resolve(f.picks[0].items[1]); await drainSetup();
+    f.writes[1].commit(); f.writes[1].resolve(); await pick;
+    f.ended(build); await drainSetup();
+    assert.equal(f.panels.length, panel === 'open' ? 1 : 0);
+    assert.equal(f.panels[0]?.reveals ?? 0, 0);
+    assert.ok(!f.dispatched.some(([name]) => name === 'workbench.action.openWalkthrough'));
+  });
+}
+for (const method of ['create', 'reveal']) {
+  test('setup contains panel ' + method + ' failure and admits the next Build', async t => {
+    const f = fixture(t);
+    const fail = () => { throw new Error('panel unavailable'); };
+    if (method === 'create') f.api.window.createWebviewPanel = fail;
+    else { f.command('open'); f.panels[0].native.reveal = fail; }
+    f.command('setUp'); await drainSetup();
+    f.writes[0].commit(); f.writes[0].resolve(); await drainSetup();
+    const build = {}; f.resolve(build); await drainSetup();
+    f.ended(build); await drainSetup();
+    assert.equal(f.statuses.at(-1), 'Loka: Open failed: Error: panel unavailable');
+    assert.equal(f.dispatched.filter(([name]) => name === 'workbench.action.openWalkthrough').length, 1);
+    f.command('build'); assert.equal(f.tasks.length, 2);
+  });
+}
