@@ -149,6 +149,20 @@ class Preview<T> {
       return 'installed';
     };
 
+    /** Cost: one acknowledged or timed-out replacement; report a setup failure before fault cleanup. */
+    const finishDisposal = (display?: FilePreview): 'installed' | 'closed' => {
+      try { return replace(display); }
+      catch (error) {
+        if (display?.setup) {
+          const reason = 'Open failed: ' + String(error);
+          this.ports.error(reason);
+          this.ports.status(reason);
+          display.setup.guide();
+        }
+        throw error;
+      }
+    };
+
     switch (event.kind) {
       case 'INITIAL_INSTALL': event.connect(this); replace(event.display); return;
       case 'CLOSE': enter({id: this.state.id, phase: {kind: 'CLOSED'}}); return;
@@ -156,7 +170,7 @@ class Preview<T> {
         if (this.state.phase.kind !== 'DISPOSING' || this.state.id !== event.id) return;
         const reason = 'Previous document did not acknowledge completion or absence within 2 s; replacing';
         this.ports.output(reason);
-        if (replace(this.state.phase.display) === 'closed') return;
+        if (finishDisposal(this.state.phase.display) === 'closed') return;
         this.ports.status(reason);
         return;
       }
@@ -198,7 +212,7 @@ class Preview<T> {
         const {id, phase} = this.state;
         if (phase.kind === 'DISPOSING' && (m.type === 'completed' || m.type === 'absent')) {
           this.ports.output('Previous document: ' + m.type);
-          replace(phase.display);
+          finishDisposal(phase.display);
           return;
         }
         if (phase.kind === 'LOADING' && m.type === 'started') {

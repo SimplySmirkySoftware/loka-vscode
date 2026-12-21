@@ -169,14 +169,16 @@ exports.runSuite = async function (vscode, directory, kind, life) {
   const result = {initialTrusted: vscode.workspace.isTrusted, trustGranted: false,
     trustEnabled: vscode.workspace.getConfiguration('security.workspace.trust').get('enabled')};
   life.check();
-  const extension = vscode.extensions.getExtension('simplysmirkysoftware.loka-preview');
-  if (!extension) throw new Error('Extension not found');
-  life.check();
-  await extension.activate();
-  life.check();
-  result.active = extension.isActive;
-  result.commands = await vscode.commands.getCommands(true);
-  life.check();
+  if (kind !== 'S2') {
+    const extension = vscode.extensions.getExtension('simplysmirkysoftware.loka-preview');
+    if (!extension) throw new Error('Extension not found');
+    life.check();
+    await extension.activate();
+    life.check();
+    result.active = extension.isActive;
+    result.commands = await vscode.commands.getCommands(true);
+    life.check();
+  }
   const folder = vscode.workspace.workspaceFolders?.[0];
   result.folders = (vscode.workspace.workspaceFolders || []).map(f => f.uri.fsPath);
   const configuration = () => { life.check(); return vscode.workspace.getConfiguration('loka.preview', folder?.uri); };

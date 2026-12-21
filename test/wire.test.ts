@@ -1295,7 +1295,15 @@ for (const gate of ['untrusted', 'no folder', 'other project', 'wrong filename c
     if (gate !== 'catalog') assert.deepEqual(f.catalogReads, []);
   });
 }
-for (const marker of ['cmake', 'loka_add_web_app(Demo)', 'LOKA_ADD_WEB_APP(Demo)', 'include(LokaWebApp.cmake)']) {
+for (const source of ['option(ENABLE_LOKA_ADD_WEB_APP_TESTS ON)', 'xloka_add_web_app(Demo)',
+  'loka_add_web_app', 'loka_add_web_app_suffix(Demo)']) {
+  test('first open ignores non-invocation ' + source, t => {
+    const f = firstOpen(t, source); f.activate();
+    assert.deepEqual(f.notifications, []);
+    assert.deepEqual(f.writes, []);
+  });
+}
+for (const marker of ['# Loka_Add_Web_App \t(Demo)', 'cmake', 'loka_add_web_app(Demo)', 'LOKA_ADD_WEB_APP(Demo)', 'include(LokaWebApp.cmake)']) {
   test('trust grant offers setup once for ' + marker, t => {
     const f = firstOpen(t, marker);
     f.trust(false); f.activate();
@@ -1395,6 +1403,26 @@ for (const panel of ['absent', 'open']) {
     assert.ok(!f.dispatched.some(([name]) => name === 'workbench.action.openWalkthrough'));
   });
 }
+for (const finish of ['ack', 'timeout']) {
+  test('setup reports deferred installation failure on ' + finish, async t => {
+    t.mock.timers.enable({apis: ['setTimeout']});
+    const f = fixture(t); f.command('open');
+    const panel = f.panels[0]; panel.receive('started', {status: 0});
+    f.command('setUp'); await drainSetup();
+    f.writes[0].commit(); f.writes[0].resolve(); await drainSetup();
+    const build = {}; f.resolve(build); f.ended(build); await drainSetup();
+    assert.equal(panel.posts.length, 1);
+    const failure = new Error('replacement unavailable');
+    f.hooks.options = () => { throw failure; };
+    if (finish === 'ack') assert.throws(() => panel.receive('completed'), failure);
+    else t.mock.timers.tick(2000);
+    assert.equal(f.statuses.at(-1), 'Loka: Open failed: Error: replacement unavailable');
+    assert.deepEqual(f.errors, ['Open failed: Error: replacement unavailable']);
+    assert.equal(f.dispatched.filter(([name]) => name === 'workbench.action.openWalkthrough').length, 1);
+    assert.equal(panel.disposeAttempts, 1);
+  });
+}
+
 for (const method of ['create', 'reveal']) {
   test('setup contains panel ' + method + ' failure and admits the next Build', async t => {
     const f = fixture(t);

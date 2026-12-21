@@ -180,7 +180,7 @@ test('webview expression reacquires active-frame and requires a body, including 
   assert.equal(reads, 5);
 });
 
-for (const scenario of ['F1–F10', 'S2', 'S2 missing commit', 'S2 stale document', 'S2 failed Build']) {
+for (const scenario of ['F1–F10', 'S2 automatic activation', 'S2 missing notification', 'S2 missing commit', 'S2 stale document', 'S2 failed Build']) {
 test(scenario + ' suite and launcher share the file handshake end to end', {...needsSkins, timeout: 15000}, async () => {
   const kind = scenario === 'F1–F10' ? 'F' : 'S2';
   const {mkdtemp, writeFile, rm} = await import('node:fs/promises');
@@ -230,7 +230,7 @@ test(scenario + ' suite and launcher share the file handshake end to end', {...n
       assert.equal(doc, document); assert.equal(options.viewColumn, 2);
       this.activeTextEditor = editor; return editor;
     }, tabGroups: {get all() { return [{viewColumn: 1, tabs: panel ? [{label: 'Loka Preview'}] : []}]; }}},
-    extensions: {getExtension() { return {isActive: true, async activate() {}}; }},
+    extensions: {getExtension() { return {isActive: true, async activate() { assert.notEqual(kind, 'S2', 'S2 must activate automatically'); }}; }},
     commands: {async getCommands() { return manifest.contributes.commands.map(c => c.command); }, async executeCommand(name) {
       calls.push(name);
       if (name === 'loka.preview.reload') {
@@ -281,6 +281,7 @@ test(scenario + ' suite and launcher share the file handshake end to end', {...n
   const own = {abort: new AbortController(), cellDirectory: directory,
     check() { this.abort.signal.throwIfAborted(); }, limit: async p => p,
     async wait(read, deadline, label) {
+      if (label === 'Set up button' && scenario === 'S2 missing notification') deadline = Date.now() + 100;
       if (label === 'setup preview' && ['S2 missing commit', 'S2 stale document'].includes(scenario)) deadline = Date.now() + 100;
       for (;;) { this.check(); const value = await read(); if (value) return value;
         if (Date.now() > deadline) throw new Error(label + ' timed out');
@@ -289,6 +290,8 @@ test(scenario + ' suite and launcher share the file handshake end to end', {...n
   const cdp = {async evaluate(expression) {
     if (expression === clickSetupExpression) {
       assert.equal(vscode.workspace.isTrusted, true);
+      assert.deepEqual(calls, ['workbench.trust.manage']);
+      if (scenario === 'S2 missing notification') return false;
       let clicked = false;
       const button = {textContent: 'Set up', getBoundingClientRect: () => ({height: 20}), click() { clicked = true; }};
       const row = {querySelector: () => ({textContent: 'Set up the Loka preview?'}), querySelectorAll: () => [button]};
@@ -330,6 +333,7 @@ test(scenario + ' suite and launcher share the file handshake end to end', {...n
       async read(name) { try { return await readFile(join(directory, name), 'utf8'); } catch (e) { if (e.code === 'ENOENT') return undefined; throw e; } },
       async go(n) { acks.push(n); await writeFile(join(directory, 'go-' + n), ''); }
     }, async () => cdp);
+    if (scenario === 'S2 missing notification') return await assert.rejects(result, /S2\/click: Set up button timed out/);
     if (['S2 missing commit', 'S2 stale document'].includes(scenario)) return await assert.rejects(result, /S2\/selected: setup preview timed out/);
     if (scenario === 'S2 failed Build') return await assert.rejects(result, /Expected both setup task executions to exit 0/);
     await result;

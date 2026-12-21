@@ -432,7 +432,7 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext,
   const guide = () => { void Promise.resolve(api.commands.executeCommand('loka.preview.guide')).catch(fault); };
   const setUp = () => build.setUp({kind: 'SET_UP', guide});
   /** Cost: first trusted decision only. One marker probe, at most one top-level source read
-   * and one catalog decode. One workspace write at presentation, independent of the answer. */
+   * and one catalog decode. Comment lines use the same text check. One workspace write at presentation, independent of the answer. */
   const offerSetup = () => {
     const workspace = folder();
     const shown = 'loka.preview.setupShown';
@@ -441,7 +441,7 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext,
     if (!isFile(resolve(cwd, 'cmake/LokaWebApp.cmake'), false)) {
       try {
         const source = readText(resolve(cwd, 'CMakeLists.txt'));
-        if (!/loka_add_web_app/i.test(source) && !source.includes('LokaWebApp.cmake')) return;
+        if (!/\bloka_add_web_app[ \t]*\(/i.test(source) && !source.includes('LokaWebApp.cmake')) return;
       } catch { return; }
     }
     if (catalog(workspace.uri).value.kind === 'catalog') return;

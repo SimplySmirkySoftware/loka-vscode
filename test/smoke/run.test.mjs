@@ -12,14 +12,15 @@ import {guideExpression} from './observe.mjs';
 
 const manifest = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8'));
 const cell = kind => ({kind, workspace: '/owned/ws', buildDirectory: '/owned/build', started: 0});
-const result = kind => ({active: true, commands: manifest.contributes.commands.map(c => c.command),
+const result = kind => ({
+  ...(kind === 'S2' ? {} : {active: true, commands: manifest.contributes.commands.map(c => c.command)}),
   trustEnabled: true, initialTrusted: false, finalTrusted: kind !== 'R', trustGranted: kind !== 'R',
   folders: ['/owned/ws'], buildDirectory: '/owned/build', tabs: ['Loka Preview']});
 
 for (const kind of Object.keys(statuses)) {
   test('judge ' + kind + ': success and discriminating failures', () => {
     assert.deepEqual(judge(cell(kind), result(kind), statuses[kind], 0), []);
-    for (const patch of [{active: false}, {commands: []}, {initialTrusted: true}, {trustEnabled: false},
+    for (const patch of [{initialTrusted: true}, {trustEnabled: false},
       {finalTrusted: kind === 'R'}, {trustGranted: kind === 'R'}, {folders: ['/wrong']},
       {folders: ['/owned/ws', '/other']}, {buildDirectory: '/wrong'}, {tabs: []},
       {tabs: ['Loka Preview', 'Loka Preview']}, {error: 'activation threw'}]) {
@@ -29,6 +30,8 @@ for (const kind of Object.keys(statuses)) {
     assert.ok(judge(cell(kind), result(kind), 'wrong', 0).length);
     for (const exit of [undefined, null, 1, 'early exit']) assert.ok(judge(cell(kind), result(kind), statuses[kind], exit).length);
     for (const missing of [undefined, null, '{broken', [], {}]) assert.ok(judge(cell(kind), missing, statuses[kind], 0).length);
+    if (kind === 'S2') return; // The launcher observes the setup toast after trust.
+    assert.ok(judge(cell(kind), {...result(kind), active: false}, statuses[kind], 0).length);
     for (const command of result(kind).commands) {
       assert.ok(judge(cell(kind), {...result(kind), commands: result(kind).commands.filter(c => c !== command)}, statuses[kind], 0).length);
     }
