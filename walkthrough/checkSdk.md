@@ -1,0 +1,1 @@
+If the check fails, open Output and choose Loka Preview to see which folders were searched. Set `loka.preview.emsdk` or install and activate the SDK. See [SDK setup in the README](https://github.com/SimplySmirkySoftware/loka-vscode#if-configure-cannot-find-emcmake).

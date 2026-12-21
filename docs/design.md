@@ -242,6 +242,24 @@ native Windows or macOS window remains unverified.
 Not runtime-verified: Build from a VS Code started without the emsdk environment,
 New Game inside the webview, the four themes, and webview resource enforcement.
 
+### Getting Started
+
+**Loka: Getting Started** delegates to the native walkthrough editor. Each button invokes one palette command. **Loka: Check Emscripten SDK** uses the task trust gate, first folder and SDK search. Status shows the discovered root or the SDK diagnostic. On a miss the Loka Preview output channel lists the searched folders.
+
+VS Code owns walkthrough progress. The activation's single `setContext` writer takes completed facts from the existing owners.
+
+| Context key | Source |
+| --- | --- |
+| `loka.preview.sdkFound` | The manual check or an admitted Configure found the SDK. |
+| `loka.preview.configured` | The current build catalog decoded successfully. Configure exit zero triggers one trusted read. Select, Build and preview preparation also contribute their ordinary reads. |
+| `loka.preview.selected` | Selection committed a picker choice to workspace storage. |
+| `loka.preview.built` | Build reconciled its own process exit zero and called its reload port. |
+| `loka.preview.opened` | Preview accepted the current document's startup acknowledgement and entered RUNNING, including windowless startup. |
+
+These keys record observed milestones. Checking SDK performs no write to the workspace and starts no task. Placement copies the five local Markdown files into the immutable generation and rewrites their manifest paths before publication.
+
+The G cell opens the guide in the trusted development host. WG repeats the command after W installs and activates the placed extension, with native open-on-install disabled in the test profile. Both cells close editors first and require the visible, fully qualified SDK step in the workbench DOM. Runtime confirmation is pending on the pinned Linux host.
+
 ### Creating a preview from a header
 
 Build admits FILE under the same trust and idle checks as a task. An unregistered file uses the expected path from `previewForFile`. A missing preview for a saved `src/<Stem>.h` or `.hpp` can produce a two-choice prompt. A lexical scan captures the namespace path of a matching non-template class or struct definition. It skips ordinary strings, comments, forward declarations, preprocessor directives and literal `#if 0` branches. It scans both branches of unknown conditionals. Other source paths, unreadable headers and unknown types retain the existing diagnostic.
@@ -272,11 +290,11 @@ these cells using ordinary installed drivers (no extension development path).
 
 | Launch | Cells, in order | Observation |
 | --- | --- | --- |
-| T3 | T1, K3, K2, K4, K1, K5, T3 | Grant trust; Build with no catalog starts no task (two-second window); Configure `/bin/sh -c 'exit 3'` reports exit 3; T3 uses `/bin/sh` for the PATH probe and task automation profile; T3 uses an isolated home with EMSDK unset and emcmake absent from its launch PATH. K4 checks exit 127 and the missing-tool hint. K1 changes the command to `exit 0` and Configure succeeds. K5 sets the SDK folder, checks the EMSDK, EM_CONFIG and argument recorded by its emcmake stub, and observes Configured. First Open reports missing catalog. |
-| R | R1, R3, R2, R4, R5 | Activation and six commands; Configure refusal; first Open refusal; Build refusal; Select Example refusal toast with no quick-input element, then successful command settlement after `notifications.clearAll`. No task starts throughout this suite. |
+| T3 | T1, K3, K2, K4, K1, K5, G, T3 | Grant trust; Build with no catalog starts no task (two-second window); Configure `/bin/sh -c 'exit 3'` reports exit 3; T3 uses `/bin/sh` for the PATH probe and task automation profile; T3 uses an isolated home with EMSDK unset and emcmake absent from its launch PATH. K4 checks exit 127 and the missing-tool hint. K1 changes the command to `exit 0` and Configure succeeds. K5 sets the SDK folder, checks the EMSDK, EM_CONFIG and argument recorded by its emcmake stub, and observes Configured. G opens the development walkthrough. First Open reports missing catalog. |
+| R | R1, R3, R2, R4, R5 | Activation and all nine contributed commands; Configure refusal; first Open refusal; Build refusal; Select Example refusal toast with no quick-input element, then successful command settlement after `notifications.clearAll`. No task starts throughout this suite. |
 | T2 | T1', T2 | Grant trust and first Open with the supplied built Web tree. |
 | F | F1–F10 | Configure, Build, first Open, Select Skin, Select Example, Build the selected example, Select Skin back to web, then successful and failing builds on save and creation of a component preview. |
-| W | W3, W4 | Initially absent; place, trust, install from Workspace Recommendations, activate at the exact placed path; place a marked payload and restart without reinstall, observing the changed status. |
+| W | W3, WG, W4 | Initially absent; place, trust, install from Workspace Recommendations, activate at the exact placed path. WG opens the installed walkthrough. Place a marked payload and restart without reinstall, observing the changed status. |
 | WR | WR1, WR2 | Cancel an untrusted install at the VS Code trust modal; restart W’s installed profile with fresh shared storage and verify no extension, command or status while the install record persists. |
 
 Only W/WR pass `--shared-data-dir`, isolating trust as well as user data. Their

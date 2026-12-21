@@ -179,7 +179,7 @@ for (const kind of ['T3', 'R']) test('suite operations and files: ' + kind, {tim
   const pending = life.run(() => runSuite(vscode, directory, kind, life), async error => { throw error; });
   pending.catch(() => {});
   try {
-    const total = kind === 'T3' ? 8 : 6;
+    const total = kind === 'T3' ? 9 : 6;
     for (let n = 0; n < total; n++) {
       let value;
       for (const deadline = Date.now() + 5000; !value;) {
@@ -188,6 +188,7 @@ for (const kind of ['T3', 'R']) test('suite operations and files: ' + kind, {tim
         if (Date.now() >= deadline) throw new Error('step publication missing');
         if (!value) await new Promise(resolve => setTimeout(resolve, 10));
       }
+      if (value.cell === 'G') assert.deepEqual(calls.slice(-2), ['workbench.action.closeAllEditors', 'loka.preview.guide']);
       seen.push(value.cell + '/' + value.phase);
       if (value.phase === 'ready') { vscode.workspace.isTrusted = true; grant(); }
       if (value.cell === 'K1') {
@@ -199,7 +200,7 @@ for (const kind of ['T3', 'R']) test('suite operations and files: ' + kind, {tim
     }
     await pending;
     assert.deepEqual(seen, kind === 'T3'
-      ? ['T1/ready', 'T1/trusted', 'K3/observed', 'K2/observed', 'K4/observed', 'K1/observed', 'K5/observed', 'T3/observed']
+      ? ['T1/ready', 'T1/trusted', 'K3/observed', 'K2/observed', 'K4/observed', 'K1/observed', 'K5/observed', 'G/observed', 'T3/observed']
       : ['R1/observed', 'R3/observed', 'R2/observed', 'R4/observed', 'R5/toast', 'R5/cleared']);
     assert.equal(calls.filter(c => c === 'loka.preview.open').length, 1);
     if (kind === 'R') assert.ok(calls.indexOf('notifications.clearAll') > calls.indexOf('loka.preview.selectExample'));

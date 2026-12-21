@@ -163,3 +163,33 @@ test('a missing workspace root is refused and not created', t => {
   assert.equal(fs.existsSync(missing), false);
   assert.equal(fs.existsSync(f.lock), false);
 });
+
+test('walkthrough buttons name contributed commands and every placed step ships its Markdown', t => {
+  const f = fixture(t);
+  const source = new URL('../', import.meta.url);
+  const manifest = JSON.parse(fs.readFileSync(new URL('package.json', source)));
+  fs.writeFileSync(path.join(f.extension, 'package.json'), JSON.stringify(manifest));
+  fs.cpSync(new URL('walkthrough/', source), path.join(f.extension, 'walkthrough'), {recursive: true});
+  const placed = f.place();
+  const commands = new Set(manifest.contributes.commands.map(c => c.command));
+  const ids = ['checkSdk', 'configure', 'selectExample', 'build', 'open'];
+  const keys = ['sdkFound', 'configured', 'selected', 'built', 'opened'];
+  for (const [pkg, root] of [[manifest, f.extension], [placed, f.dst]]) {
+    const [guide] = pkg.contributes.walkthroughs;
+    assert.equal(pkg.contributes.walkthroughs.length, 1);
+    assert.equal(guide.id, 'getStarted');
+    assert.deepEqual(guide.steps.map(s => s.id), ids);
+    for (const [i, step] of guide.steps.entries()) {
+      const buttons = [...step.description.matchAll(/\[[^\]]+\]\(command:([^)]*)\)/g)].map(m => m[1]);
+      assert.deepEqual(buttons, ['loka.preview.' + ids[i]]);
+      assert.ok(commands.has(buttons[0]), buttons[0]);
+      assert.deepEqual(step.completionEvents, ['onContext:loka.preview.' + keys[i]]);
+      const original = manifest.contributes.walkthroughs[0].steps[i].media.markdown;
+      assert.match(original, /^walkthrough\/[\w-]+\.md$/);
+      const expected = fs.readFileSync(new URL(original, source), 'utf8');
+      assert.ok(expected.trim());
+      assert.equal(fs.readFileSync(path.join(root, step.media.markdown), 'utf8'), expected);
+      if (pkg === placed) assert.equal(step.media.markdown, path.posix.join(path.posix.dirname(placed.main), original));
+    }
+  }
+});

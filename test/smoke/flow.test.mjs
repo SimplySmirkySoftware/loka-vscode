@@ -365,7 +365,7 @@ test('CDP expressions are literal strings without interpolated values', async ()
   for (const file of ['observe.mjs', 'run.mjs']) {
     const source = await readFile(new URL(file, import.meta.url), 'utf8');
     const expressions = [...source.matchAll(/export const \w+Expression = `([^`]+)`;/g)];
-    assert.equal(expressions.length, 3);
+    assert.equal(expressions.length, file === 'observe.mjs' ? 4 : 3);
     for (const [, expression] of expressions) assert.ok(!expression.includes('${'));
   }
 });

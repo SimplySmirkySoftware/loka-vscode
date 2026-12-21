@@ -60,6 +60,16 @@
         "command": "loka.preview.selectSkin",
         "title": "Select Skin",
         "category": "Loka"
+      },
+      {
+        "command": "loka.preview.guide",
+        "title": "Getting Started",
+        "category": "Loka"
+      },
+      {
+        "command": "loka.preview.checkSdk",
+        "title": "Check Emscripten SDK",
+        "category": "Loka"
       }
     ],
     "configuration": {
@@ -90,7 +100,71 @@
           "description": "Shell command that configures the selected build directory using the discovered SDK environment when available."
         }
       }
-    }
+    },
+    "walkthroughs": [
+      {
+        "id": "getStarted",
+        "title": "Get started with Loka Preview",
+        "description": "Build and open your first Loka preview.",
+        "steps": [
+          {
+            "id": "checkSdk",
+            "title": "Check the Emscripten SDK",
+            "description": "Find the SDK that Configure and Build will use. The status bar shows its root folder.\n[Check SDK](command:loka.preview.checkSdk)",
+            "media": {
+              "markdown": "walkthrough/checkSdk.md"
+            },
+            "completionEvents": [
+              "onContext:loka.preview.sdkFound"
+            ]
+          },
+          {
+            "id": "configure",
+            "title": "Configure",
+            "description": "Run the workspace configure command to generate the preview catalog.\n[Configure](command:loka.preview.configure)",
+            "media": {
+              "markdown": "walkthrough/configure.md"
+            },
+            "completionEvents": [
+              "onContext:loka.preview.configured"
+            ]
+          },
+          {
+            "id": "selectExample",
+            "title": "Select a preview",
+            "description": "Choose an app or component from the catalog. Build will use the selection you save.\n[Select a preview](command:loka.preview.selectExample)",
+            "media": {
+              "markdown": "walkthrough/selectExample.md"
+            },
+            "completionEvents": [
+              "onContext:loka.preview.selected"
+            ]
+          },
+          {
+            "id": "build",
+            "title": "Build",
+            "description": "Compile the selected target. The status bar reports Built followed by the target name.\n[Build](command:loka.preview.build)",
+            "media": {
+              "markdown": "walkthrough/build.md"
+            },
+            "completionEvents": [
+              "onContext:loka.preview.built"
+            ]
+          },
+          {
+            "id": "open",
+            "title": "Open the preview",
+            "description": "Open the Loka Preview panel and wait for the module to start.\n[Open preview](command:loka.preview.open)",
+            "media": {
+              "markdown": "walkthrough/open.md"
+            },
+            "completionEvents": [
+              "onContext:loka.preview.opened"
+            ]
+          }
+        ]
+      }
+    ]
   },
   "capabilities": {
     "untrustedWorkspaces": {

@@ -121,6 +121,15 @@ function main(args) {
     fs.copyFileSync(path.join(extension, 'LICENSE.md'), path.join(stage, generation, 'LICENSE.md'));
     const manifest = JSON.parse(fs.readFileSync(path.join(extension, 'package.json'), 'utf8'));
     manifest.main = `./${generation}/extension.js`;
+    for (const walk of manifest.contributes?.walkthroughs ?? []) {
+      for (const {media} of walk.steps) {
+        const source = media.markdown;
+        media.markdown = generation + '/' + source;
+        const file = path.join(stage, media.markdown);
+        fs.mkdirSync(path.dirname(file), {recursive: true});
+        fs.copyFileSync(path.join(extension, source), file);
+      }
+    }
     const stagedManifest = path.join(stage, 'package.json');
     fs.writeFileSync(stagedManifest, JSON.stringify(manifest, null, 2) + '\n');
     validate(stage, JSON.parse(fs.readFileSync(stagedManifest, 'utf8')));
