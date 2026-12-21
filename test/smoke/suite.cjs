@@ -324,14 +324,15 @@ exports.runSuite = async function (vscode, directory, kind, life) {
       if (configuration().get('configureCommand') !== 'exit 0') throw new Error('K1 effective setting did not update');
       await step('K1', 'observed', await observer.configure(folder, 'exit 0', 0));
       const sdk = join(directory, 'fake sdk');
-      await fs.mkdir(join(sdk, 'compiler'), {recursive: true});
-      await fs.writeFile(join(sdk, '.emscripten'), 'EMSCRIPTEN_ROOT = "$CFGDIR/compiler"\nNODE_JS = "$CFGDIR/node/bin/node"\n');
-      await fs.writeFile(join(sdk, 'compiler/emcmake'), '#!/bin/sh\nprintf "%s" "$1" > "$EMSDK/ran" && exec "$@"\n', {mode: 0o755});
+      const compiler = join(sdk, 'upstream', 'emscripten');
+      await fs.mkdir(compiler, {recursive: true});
+      await fs.writeFile(join(compiler, 'emcmake'), '#!/bin/sh\nprintf "%s\\n" "$EMSDK" "$EM_CONFIG" "$1" > "$EMSDK/ran" && exec "$@"\n', {mode: 0o755});
       await configuration().update('emsdk', sdk, vscode.ConfigurationTarget.WorkspaceFolder);
       const command = 'emcmake /bin/true';
       await configuration().update('configureCommand', command, vscode.ConfigurationTarget.WorkspaceFolder);
       const task = await observer.configure(folder, command, 0);
-      if (await fs.readFile(join(sdk, 'ran'), 'utf8') !== '/bin/true') throw new Error('K5 fake emcmake did not run');
+      const expected = [sdk, join(sdk, '.emscripten'), '/bin/true', ''].join('\n');
+      if (await fs.readFile(join(sdk, 'ran'), 'utf8') !== expected) throw new Error('K5 fake emcmake received unexpected SDK environment or argument');
       await step('K5', 'observed', task);
     }
     await open(kind);

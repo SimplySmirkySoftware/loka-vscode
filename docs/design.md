@@ -101,7 +101,7 @@ first word matching `emcmake` case-insensitively, optionally suffixed with `.bat
 (PATHEXT on Windows). A miss appends `<captured word> not found on VS Code's PATH` and
 writes SDK instructions and the repository troubleshooting URL to Loka Preview output.
 Build accepts the hint only while idle, and the status writer checks that the same
-operation still owns the report. The task shell can have a different PATH. Configure and Build capture SDK discovery at admission. An unusable explicit SDK setting refuses Configure and leaves Build available.
+operation still owns the report. The task shell can have a different PATH. Configure and Build capture SDK discovery at admission. Each candidate gets one regular-file probe for `upstream/emscripten/emcmake` (executable on POSIX) or `upstream/emscripten/emcmake.bat` on Windows. The selected root and its `upstream/emscripten` directory prefix the inherited PATH. The other two overrides are `EMSDK=<root>` and `EM_CONFIG=<root>/.emscripten`. Emscripten reads the configuration. An unusable explicit SDK setting refuses Configure and leaves Build available.
 
 Use **Loka: Configure**, **Loka: Select Example**, **Loka: Build**, then
 **Loka: Open Preview**. Configure and Build share one task owner and refuse a
@@ -272,7 +272,7 @@ these cells using ordinary installed drivers (no extension development path).
 
 | Launch | Cells, in order | Observation |
 | --- | --- | --- |
-| T3 | T1, K3, K2, K4, K1, K5, T3 | Grant trust; Build with no catalog starts no task (two-second window); Configure `/bin/sh -c 'exit 3'` reports exit 3; T3 uses `/bin/sh` for the PATH probe and task automation profile; T3 uses an isolated home with EMSDK unset and emcmake absent from its launch PATH. K4 checks exit 127 and the missing-tool hint. K1 changes the command to `exit 0` and Configure succeeds. K5 sets the SDK folder, checks that its emcmake stub ran, and observes Configured. First Open reports missing catalog. |
+| T3 | T1, K3, K2, K4, K1, K5, T3 | Grant trust; Build with no catalog starts no task (two-second window); Configure `/bin/sh -c 'exit 3'` reports exit 3; T3 uses `/bin/sh` for the PATH probe and task automation profile; T3 uses an isolated home with EMSDK unset and emcmake absent from its launch PATH. K4 checks exit 127 and the missing-tool hint. K1 changes the command to `exit 0` and Configure succeeds. K5 sets the SDK folder, checks the EMSDK, EM_CONFIG and argument recorded by its emcmake stub, and observes Configured. First Open reports missing catalog. |
 | R | R1, R3, R2, R4, R5 | Activation and six commands; Configure refusal; first Open refusal; Build refusal; Select Example refusal toast with no quick-input element, then successful command settlement after `notifications.clearAll`. No task starts throughout this suite. |
 | T2 | T1', T2 | Grant trust and first Open with the supplied built Web tree. |
 | F | F1–F10 | Configure, Build, first Open, Select Skin, Select Example, Build the selected example, Select Skin back to web, then successful and failing builds on save and creation of a component preview. |

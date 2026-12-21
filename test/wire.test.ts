@@ -10,7 +10,7 @@ import {createPreview} from '../src/preview.ts';
 import type {PreviewDoors} from '../src/preview.ts';
 
 function fixture(t: {after(fn: () => void): void}, memento?: Parameters<typeof fakeHost>[0], preferences?: Map<string, unknown>) {
-  const f = fakeHost(memento, preferences); const activation = wire(f.api, f.context, f.readText);
+  const f = fakeHost(memento, preferences); const activation = wire(f.api, f.context, f.readText, f.isFile);
   t.after(() => { f.hooks.nativeDispose = () => {}; f.hooks.release = () => {}; activation.dispose(); f.cleanup(); });
   return {...f, activation};
 }
@@ -1115,6 +1115,7 @@ for (const later of ['STARTING', 'RUNNING', 'Build', 'Configure', 'dispose']) {
 test('explicit unusable SDK refuses Configure and still admits Build', t => {
   const f = fixture(t);
   f.settings.emsdk = join(f.root, 'absent');
+  mkdirSync(f.settings.emsdk);
   f.command('configure');
   assert.equal(f.tasks.length, 0);
   assert.equal(f.statuses.at(-1), 'Loka: Emscripten SDK not found at ' + f.settings.emsdk + '; check loka.preview.emsdk');
@@ -1127,9 +1128,10 @@ test('Configure and Build receive the SDK environment and only Configure logs di
   const f = fixture(t);
   f.settings.emsdk = f.root;
   f.settings.configureCommand = 'emcmake cmake';
-  writeFileSync(join(f.root, '.emscripten'), 'NODE_JS = "$CFGDIR/bin/node"\nEMSCRIPTEN_ROOT = "$CFGDIR/compiler"');
-  const env = {PATH: [f.root, join(f.root, 'compiler'), join(f.root, 'bin'), process.env.PATH].join(':'),
-    EMSDK: f.root, EMSDK_NODE: join(f.root, 'bin/node')};
+  mkdirSync(join(f.root, 'upstream/emscripten'), {recursive: true});
+  writeFileSync(join(f.root, 'upstream/emscripten/emcmake'), '', {mode: 0o755});
+  const env = {PATH: [f.root, join(f.root, 'upstream/emscripten'), process.env.PATH].join(':'),
+    EMSDK: f.root, EM_CONFIG: join(f.root, '.emscripten')};
   for (const command of ['configure', 'build', 'configure']) {
     f.command(command);
     const task = f.tasks.at(-1) as {execution: {options: unknown}};
@@ -1143,17 +1145,18 @@ test('failed Configure probes the captured SDK PATH', async t => {
   const f = fixture(t);
   f.settings.emsdk = f.root;
   f.settings.configureCommand = 'emcmake cmake';
-  writeFileSync(join(f.root, '.emscripten'), 'NODE_JS = "/bin/node"\nEMSCRIPTEN_ROOT = "$CFGDIR/compiler"');
+  mkdirSync(join(f.root, 'upstream/emscripten'), {recursive: true});
+  writeFileSync(join(f.root, 'upstream/emscripten/emcmake'), '', {mode: 0o755});
   const probes: string[] = [];
   t.mock.method(promises, 'stat', async (file: string) => {
     probes.push(file);
-    return {isFile: () => file === join(f.root, 'compiler', 'emcmake')};
+    return {isFile: () => file === join(f.root, 'upstream/emscripten', 'emcmake')};
   });
   t.mock.method(promises, 'access', async () => {});
   f.command('configure'); f.settings.emsdk = '/changed';
   const execution = {}; f.resolve(execution); await settle(); f.ended(execution, 3);
   await new Promise<void>(resolve => setImmediate(resolve));
-  assert.deepEqual(probes, [join(f.root, 'emcmake'), join(f.root, 'compiler', 'emcmake')]);
+  assert.deepEqual(probes, [join(f.root, 'emcmake'), join(f.root, 'upstream/emscripten', 'emcmake')]);
   assert.equal(f.statuses.at(-1), 'Loka: Configure failed: 3');
   assert.deepEqual(f.output, ['Using Emscripten SDK at ' + f.root]);
 });

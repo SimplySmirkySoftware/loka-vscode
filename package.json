@@ -81,13 +81,13 @@
           "type": "string",
           "default": "",
           "scope": "resource",
-          "description": "Emscripten SDK root directory. Leave empty to search the extension host for an SDK."
+          "description": "Emscripten SDK root containing the emcmake launcher under upstream/emscripten. Leave empty to search the extension host for an SDK."
         },
         "loka.preview.configureCommand": {
           "type": "string",
           "default": "emcmake cmake --preset web",
           "scope": "resource",
-          "description": "Shell command that configures the selected build directory."
+          "description": "Shell command that configures the selected build directory using the discovered SDK environment when available."
         }
       }
     }

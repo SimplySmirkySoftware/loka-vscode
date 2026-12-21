@@ -11,7 +11,7 @@ import {currentSkin} from './skin.ts';
 import {legacySkinNames} from './skins.ts';
 import type {FilePreview, FileStart, Operation, PreviewOffer, SaveScope} from './build.ts';
 import {createSelection} from './selection.ts';
-import {findSdk} from './sdk.ts';
+import {findSdk, usableLauncher} from './sdk.ts';
 import {toolFound} from './configureTool.ts';
 import {createBuild} from './build.ts';
 
@@ -94,7 +94,7 @@ export function createPanelAdapter(api: typeof vscode, panel: vscode.WebviewPane
 /** Activation owns Selection, Build, the optional Preview and its UI subscriptions.
  * Cost: activation once; fixed twelve subscriptions, no task or workspace scans. */
 export function wire(api: typeof vscode, context: vscode.ExtensionContext,
-  readText = (file: string) => readFileSync(file, 'utf8')): vscode.Disposable {
+  readText = (file: string) => readFileSync(file, 'utf8'), isFile = usableLauncher): vscode.Disposable {
   let current: Slot | undefined;
   const output = api.window.createOutputChannel('Loka Preview');
   const status = api.window.createStatusBarItem(api.StatusBarAlignment.Left);
@@ -171,7 +171,7 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext,
     },
   });
   /** Cost: once per prepared task; one SDK search in the first folder's setting scope. */
-  const sdkFor = (cwd: string, root = setting('emsdk')) => findSdk(root && resolve(cwd, root), homedir(), process.env, process.platform === 'win32', readText);
+  const sdkFor = (cwd: string, root = setting('emsdk')) => findSdk(root && resolve(cwd, root), homedir(), process.env, process.platform === 'win32', isFile);
   /** Cost: one direct or scaffold Configure; capture one command and SDK or return one diagnostic. */
   const configure = (cwd: string, resume?: FileStart): Operation | {message: string} => {
     const root = setting('emsdk');

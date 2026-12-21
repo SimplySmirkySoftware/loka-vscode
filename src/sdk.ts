@@ -1,3 +1,4 @@
+import {accessSync, constants, statSync} from 'node:fs';
 import {posix, win32} from 'node:path';
 
 export type Sdk = Readonly<{kind: 'found'; root: string; env: Readonly<Record<string, string>>}
@@ -8,32 +9,31 @@ export function pathKey(env: NodeJS.ProcessEnv, windows: boolean): string {
   return (windows && Object.keys(env).find(key => key.toUpperCase() === 'PATH')) || 'PATH';
 }
 
-/** Cost: one task admission; at most one small file read per candidate. */
+/** Cost: one stat and, for a regular POSIX file, one execute-access check. */
+export function usableLauncher(file: string, executable: boolean): boolean {
+  try {
+    if (!statSync(file).isFile()) return false;
+    if (executable) accessSync(file, constants.X_OK);
+    return true;
+  } catch { return false; }
+}
+
+/** Cost: one task admission, at most one launcher probe per distinct candidate. */
 export function findSdk(setting: string, home: string, env: NodeJS.ProcessEnv, windows: boolean,
-  read: (file: string) => string): Sdk {
+  isFile = usableLauncher): Sdk {
   const path = windows ? win32 : posix;
   const candidates = setting ? [setting] : [env.EMSDK, path.join(home, 'emsdk'), windows && 'C:\\emsdk'];
   const searched: string[] = [];
   for (const root of new Set(candidates)) {
     if (!root) continue;
     searched.push(root);
-    let config: string;
-    try { config = read(path.join(root, '.emscripten')); }
-    catch { continue; }
-    const values = new Map<string, string>();
-    for (const line of config.split(/\r?\n/)) {
-      const match = /^\s*(EMSCRIPTEN_ROOT|NODE_JS)\s*=\s*(['"])(.*?)\2\s*(?:#.*)?$/.exec(line);
-      if (match && match[3] && !match[3].includes(match[2])) {
-        values.set(match[1], path.normalize(match[3].replace(/\$CFGDIR\b/g, () => root)));
-      }
-    }
-    const compiler = values.get('EMSCRIPTEN_ROOT'), node = values.get('NODE_JS');
-    if (!compiler || !node) continue;
+    const compiler = path.join(root, 'upstream', 'emscripten');
+    if (!isFile(path.join(compiler, windows ? 'emcmake.bat' : 'emcmake'), !windows)) continue;
     const key = pathKey(env, windows);
-    const directories = [root, compiler, path.dirname(node)];
+    const directories = [root, compiler];
     if (env[key] !== undefined) directories.push(env[key]);
     return Object.freeze({kind: 'found', root, env: Object.freeze({
-      [key]: directories.join(path.delimiter), EMSDK: root, EMSDK_NODE: node,
+      [key]: directories.join(path.delimiter), EMSDK: root, EM_CONFIG: path.join(root, '.emscripten'),
     })});
   }
   return Object.freeze({kind: 'absent', searched: Object.freeze(searched)});

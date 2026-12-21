@@ -1,4 +1,5 @@
 import {spawnSync} from 'node:child_process';
+import {join} from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {setImmediate} from 'node:timers/promises';
@@ -163,7 +164,7 @@ for (const kind of ['T3', 'R']) test('suite operations and files: ' + kind, {tim
       if (name === 'notifications.clearAll') selectionResolve();
       if (name === 'loka.preview.configure' && vscode.workspace.isTrusted) {
         if (command === 'emcmake /bin/true') {
-          assert.equal(spawnSync('emcmake', ['/bin/true'], {env: {EMSDK: sdk, PATH: sdk + '/compiler'}}).status, 0);
+          assert.equal(spawnSync('emcmake', ['/bin/true'], {env: {EMSDK: sdk, EM_CONFIG: join(sdk, '.emscripten'), PATH: join(sdk, 'upstream', 'emscripten')}}).status, 0);
         }
         f.execution.task.execution.commandLine = command;
         f.handlers.onDidStartTask({execution: f.execution});

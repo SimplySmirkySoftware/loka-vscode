@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import type {App} from '../src/catalog.ts';
+import {usableLauncher} from '../src/sdk.ts';
 import type * as vscode from 'vscode';
 import {mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
@@ -149,10 +150,9 @@ export function fakeHost(memento: 'explicit' | 'eager' = 'explicit', preferences
   })}) as unknown as vscode.ExtensionContext;
   return {api: api as unknown as typeof vscode, context, root, folder, hooks, subscriptions, panels, tasks, commands,
     catalogReads,
+    isFile(file: string, executable: boolean) { return file.startsWith(root + sep) && usableLauncher(file, executable); },
     readText(file: string) {
-      if (file.endsWith(sep + '.emscripten')) {
-        if (!file.startsWith(root + sep)) throw new Error('outside fixture');
-      } else catalogReads.push(file);
+      catalogReads.push(file);
       return readFileSync(file, 'utf8');
     },
     settings, apps, catalog, picks, writes, preferences, errors,

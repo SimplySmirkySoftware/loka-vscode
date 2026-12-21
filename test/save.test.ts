@@ -19,7 +19,7 @@ function fixture(t: TestContext) {
   const sourceDir = 'example/Tutorial';
   f.catalog([f.apps[0], {...f.apps[1], sourceDir, source: sourceDir + '/previews/Step.cpp'}], directory);
   f.edit(join(f.root, sourceDir, 'src/Step.hpp'));
-  const activation = wire(f.api, f.context, f.readText);
+  const activation = wire(f.api, f.context, f.readText, f.isFile);
   t.after(() => { activation.dispose(); f.cleanup(); });
   /** Cost: each simulated eligible arrival emits one document, independent of the active editor. */
   const save = () => f.save(join(f.root, 'build-old', 'input.cpp'));
