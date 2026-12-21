@@ -1,4 +1,4 @@
-import {accessSync, constants, statSync} from 'node:fs';
+import {accessSync, constants, readdirSync, statSync} from 'node:fs';
 import {posix, win32} from 'node:path';
 
 export type Sdk = Readonly<{kind: 'found'; root: string; env: Readonly<Record<string, string>>}
@@ -18,11 +18,28 @@ export function usableLauncher(file: string, executable: boolean): boolean {
   } catch { return false; }
 }
 
-/** Cost: one task admission, at most one launcher probe per distinct candidate. */
-export function findSdk(setting: string, home: string, env: NodeJS.ProcessEnv, windows: boolean,
-  isFile = usableLauncher): Sdk {
+/** Cost: one listing, one sort, at most one file probe per entry until a match. */
+function bundledPython(root: string, platform: NodeJS.Platform, isFile: typeof usableLauncher,
+  list: (directory: string) => string[]): string | undefined {
+  const windows = platform === 'win32';
   const path = windows ? win32 : posix;
-  const candidates = setting ? [setting] : [env.EMSDK, path.join(home, 'emsdk'), windows && 'C:\\emsdk'];
+  const directory = path.join(root, 'python');
+  let versions: string[];
+  try { versions = list(directory); } catch { return undefined; }
+  for (const version of versions.sort().reverse()) {
+    const file = path.join(directory, version, windows ? 'python.exe' : 'bin/python3');
+    if (isFile(file, !windows)) return file;
+  }
+}
+
+/** Cost: one launcher probe per distinct candidate, one optional Python search after success. */
+export function findSdk(setting: string, home: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform,
+  isFile = usableLauncher, list: (directory: string) => string[] = readdirSync): Sdk {
+  const windows = platform === 'win32';
+  const path = windows ? win32 : posix;
+  const inherited = env.EMSDK;
+  const absolute = inherited && path.isAbsolute(inherited) && (!windows || win32.parse(inherited).root.length > 1);
+  const candidates = setting ? [setting] : [absolute && inherited, path.join(home, 'emsdk'), windows && 'C:\\emsdk'];
   const searched: string[] = [];
   for (const root of new Set(candidates)) {
     if (!root) continue;
@@ -32,9 +49,14 @@ export function findSdk(setting: string, home: string, env: NodeJS.ProcessEnv, w
     const key = pathKey(env, windows);
     const directories = [root, compiler];
     if (env[key] !== undefined) directories.push(env[key]);
-    return Object.freeze({kind: 'found', root, env: Object.freeze({
+    const overrides: Record<string, string> = {
       [key]: directories.join(path.delimiter), EMSDK: root, EM_CONFIG: path.join(root, '.emscripten'),
-    })});
+    };
+    if (env.EMSDK_PYTHON === undefined && (windows || platform === 'darwin')) {
+      const python = bundledPython(root, platform, isFile, list);
+      if (python) overrides.EMSDK_PYTHON = python;
+    }
+    return Object.freeze({kind: 'found', root, env: Object.freeze(overrides)});
   }
   return Object.freeze({kind: 'absent', searched: Object.freeze(searched)});
 }

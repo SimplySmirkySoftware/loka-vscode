@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {promises, existsSync, mkdirSync, readFileSync, symlinkSync, unlinkSync, writeFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 import {homedir} from 'node:os';
-import {dirname, join} from 'node:path';
+import {delimiter, dirname, join} from 'node:path';
 import {wire, createPanelAdapter} from '../src/wire.ts';
 import {fakeHost} from './fake.ts';
 import {createPreview} from '../src/preview.ts';
@@ -1124,13 +1124,25 @@ test('explicit unusable SDK refuses Configure and still admits Build', t => {
     new f.api.ProcessExecution('cmake', ['--build', f.root, '--target', 'TargetA'], {cwd: f.root})));
 });
 
+const windowsSdk = process.platform === 'win32';
+const sdkLauncher = windowsSdk ? 'emcmake.bat' : 'emcmake';
+
+function writeSdkLauncher(root: string) {
+  const compiler = join(root, 'upstream', 'emscripten');
+  mkdirSync(compiler, {recursive: true});
+  writeFileSync(join(compiler, sdkLauncher), '', {mode: 0o755});
+  return compiler;
+}
+
 test('Configure and Build receive the SDK environment and only Configure logs discovery', async t => {
   const f = fixture(t);
-  f.settings.emsdk = f.root;
+  f.settings.emsdk = '.';
   f.settings.configureCommand = 'emcmake cmake';
-  mkdirSync(join(f.root, 'upstream/emscripten'), {recursive: true});
-  writeFileSync(join(f.root, 'upstream/emscripten/emcmake'), '', {mode: 0o755});
-  const env = {PATH: [f.root, join(f.root, 'upstream/emscripten'), process.env.PATH].join(':'),
+  const compiler = writeSdkLauncher(f.root);
+  const key = (windowsSdk && Object.keys(process.env).find(key => key.toUpperCase() === 'PATH')) || 'PATH';
+  const directories = [f.root, compiler];
+  if (process.env[key] !== undefined) directories.push(process.env[key]);
+  const env = {[key]: directories.join(delimiter),
     EMSDK: f.root, EM_CONFIG: join(f.root, '.emscripten')};
   for (const command of ['configure', 'build', 'configure']) {
     f.command(command);
@@ -1144,19 +1156,20 @@ test('Configure and Build receive the SDK environment and only Configure logs di
 test('failed Configure probes the captured SDK PATH', async t => {
   const f = fixture(t);
   f.settings.emsdk = f.root;
-  f.settings.configureCommand = 'emcmake cmake';
-  mkdirSync(join(f.root, 'upstream/emscripten'), {recursive: true});
-  writeFileSync(join(f.root, 'upstream/emscripten/emcmake'), '', {mode: 0o755});
+  const compiler = writeSdkLauncher(f.root);
+  f.settings.configureCommand = sdkLauncher + ' cmake';
   const probes: string[] = [];
   t.mock.method(promises, 'stat', async (file: string) => {
     probes.push(file);
-    return {isFile: () => file === join(f.root, 'upstream/emscripten', 'emcmake')};
+    return {isFile: () => file === join(compiler, sdkLauncher)};
   });
   t.mock.method(promises, 'access', async () => {});
   f.command('configure'); f.settings.emsdk = '/changed';
   const execution = {}; f.resolve(execution); await settle(); f.ended(execution, 3);
   await new Promise<void>(resolve => setImmediate(resolve));
-  assert.deepEqual(probes, [join(f.root, 'emcmake'), join(f.root, 'upstream/emscripten', 'emcmake')]);
+  const first = join(f.root, sdkLauncher);
+  const extensions = windowsSdk ? (process.env.PATHEXT ?? '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean) : [];
+  assert.deepEqual(probes, [first, ...extensions.map(ext => first + ext), join(compiler, sdkLauncher)]);
   assert.equal(f.statuses.at(-1), 'Loka: Configure failed: 3');
   assert.deepEqual(f.output, ['Using Emscripten SDK at ' + f.root]);
 });

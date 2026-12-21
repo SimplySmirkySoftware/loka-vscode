@@ -171,7 +171,7 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext,
     },
   });
   /** Cost: once per prepared task; one SDK search in the first folder's setting scope. */
-  const sdkFor = (cwd: string, root = setting('emsdk')) => findSdk(root && resolve(cwd, root), homedir(), process.env, process.platform === 'win32', isFile);
+  const sdkFor = (cwd: string, root = setting('emsdk')) => findSdk(root && resolve(cwd, root), homedir(), process.env, process.platform, isFile);
   /** Cost: one direct or scaffold Configure; capture one command and SDK or return one diagnostic. */
   const configure = (cwd: string, resume?: FileStart): Operation | {message: string} => {
     const root = setting('emsdk');
