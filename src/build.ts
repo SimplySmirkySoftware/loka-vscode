@@ -61,7 +61,7 @@ export type BuildPorts<E extends object> = Readonly<{
 const emcmakeWord = /^[ \t\r\n]*(emcmake(?:\.(?:bat|cmd|exe|py))?)(?=[ \t\r\n]|$)/i;
 const configureHelp = 'https://github.com/SimplySmirkySoftware/loka-vscode#if-configure-cannot-find-emcmake';
 const sdkGuidance = 'Install and activate the Emscripten SDK. On Linux/macOS, source "<emsdk>/emsdk_env.sh". ' +
-  'On Windows, run emsdk_env.bat in Command Prompt. Start VS Code from that shell.';
+  'On Windows, run emsdk_env.bat in Command Prompt. Quit VS Code completely, then start it from that shell.';
 
 /** Acquisition owns early end facts; the acquired identity selects its outcome. */
 export type BuildRun<E> = Readonly<{kind: 'IDLE' | 'DISPOSED'}

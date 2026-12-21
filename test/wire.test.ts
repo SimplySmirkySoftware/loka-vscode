@@ -1077,7 +1077,7 @@ test('installed Configure guidance for bare emcmake', async t => {
   assert.ok(f.output[0].startsWith(message));
   assert.ok(f.output[0].endsWith('https://github.com/SimplySmirkySoftware/loka-vscode#if-configure-cannot-find-emcmake'));
   assert.match(f.output[0], /source .*emsdk_env\.sh/);
-  assert.match(f.output[0], /emsdk_env\.bat.*Start VS Code from that shell/);
+  assert.match(f.output[0], /emsdk_env\.bat.*Quit VS Code completely, then start it from that shell/);
 });
 
 for (const later of ['STARTING', 'RUNNING', 'Build', 'Configure', 'dispose']) {
