@@ -52,7 +52,7 @@ export function fakeHost(memento: 'explicit' | 'eager' = 'explicit', preferences
   const uri = (file: string) => strict({scheme: 'file', fsPath: file, toString: () => pathToFileURL(file).href});
   const folder = strict({uri: uri(root), name: 'fixture', index: 0});
   let saveListener: ((doc: {uri: ReturnType<typeof uri>}) => void) | undefined;
-  const settings = {buildOnSave: true, buildDirectory: '.', configureCommand: 'configure fixture'};
+  const settings = {emsdk: '', buildOnSave: true, buildDirectory: '.', configureCommand: 'configure fixture'};
   const picks: {items: {label: string; description: string; id: string}[]; resolve(value: unknown): void; reject(error: unknown): void}[] = [];
   const errors: string[] = [];
   const apps = [
@@ -148,7 +148,13 @@ export function fakeHost(memento: 'explicit' | 'eager' = 'explicit', preferences
     },
   })}) as unknown as vscode.ExtensionContext;
   return {api: api as unknown as typeof vscode, context, root, folder, hooks, subscriptions, panels, tasks, commands,
-    catalogReads, readText(file: string) { catalogReads.push(file); return readFileSync(file, 'utf8'); },
+    catalogReads,
+    readText(file: string) {
+      if (file.endsWith(sep + '.emscripten')) {
+        if (!file.startsWith(root + sep)) throw new Error('outside fixture');
+      } else catalogReads.push(file);
+      return readFileSync(file, 'utf8');
+    },
     settings, apps, catalog, picks, writes, preferences, errors,
     /** Cost: fixture once per emitted document, calls its one active listener. */
     save(path: string, scheme = 'file') { saveListener?.({uri: {...uri(path), scheme}}); },

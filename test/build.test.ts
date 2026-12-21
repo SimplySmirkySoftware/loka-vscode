@@ -6,8 +6,8 @@ import {createBuild} from '../src/build.ts';
 
 function prepare({kind}: BuildStart): Operation {
   assert.ok(kind !== 'FILE');
-  return kind !== 'CONFIGURE' ? {kind: 'BUILD', origin: kind === 'SAVE' ? 'SAVE' : 'COMMAND', cwd: '/workspace', directory: '/build', target: 'Target'}
-    : {kind, origin: 'COMMAND', cwd: '/workspace', command: 'configure'};
+  return kind !== 'CONFIGURE' ? {kind: 'BUILD', origin: kind === 'SAVE' ? 'SAVE' : 'COMMAND', sdk: {kind: 'absent', searched: []}, cwd: '/workspace', directory: '/build', target: 'Target'}
+    : {kind, origin: 'COMMAND', sdk: {kind: 'absent', searched: []}, cwd: '/workspace', command: 'configure'};
 }
 
 function fixture(command = 'configure', toolFound: (word: string, cwd: string) => boolean = () => true) {

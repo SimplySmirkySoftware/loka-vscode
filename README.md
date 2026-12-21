@@ -33,14 +33,17 @@ npm run place:clean -- /absolute/Workspace
 
 For a header such as `src/Card.hpp` or `src/Card.h` that defines a non-template class or struct named `Card`, **Preview This File** offers to create a missing `previews/Card.cpp` in a trusted workspace. Choose **Create** to write the macro preview, run Configure, and build and open the newly registered component. Choose **Cancel** or dismiss the picker to keep the existing status guidance. If Configure still cannot find the preview, add `loka_add_web_previews` to the owning CMakeLists.txt and run Configure again.
 
-The defaults are `loka.preview.buildDirectory = build/wasm/web` and `loka.preview.configureCommand = emcmake cmake --preset web`. Make emsdk available to VS Code tasks. For an app with a different build layout, set both values in the app workspace so Configure writes the catalog where Preview reads it. With a preview open, saving a C/C++ or CMake file can rebuild the selection. Set `loka.preview.buildOnSave` to `false` to disable this.
+The defaults are `loka.preview.buildDirectory = build/wasm/web` and `loka.preview.configureCommand = emcmake cmake --preset web`. For an app with a different build layout, set both values in the app workspace so Configure writes the catalog where Preview reads it. With a preview open, saving a C/C++ or CMake file can rebuild the selection. Set `loka.preview.buildOnSave` to `false` to disable this.
 
 ### If Configure cannot find emcmake
 
-- **Linux and macOS** — Quit VS Code completely, run `source <emsdk>/emsdk_env.sh` in your shell, then start VS Code from that shell. A window opened while another VS Code instance is running keeps the old environment.
-- **Windows** — Quit VS Code completely, run `emsdk_env.bat` in a Command Prompt, then start VS Code from that prompt. For a persistent environment, use `emsdk activate <version> --permanent` and restart VS Code with the updated environment.
+Set `loka.preview.emsdk` to the root folder of your activated Emscripten SDK, the folder containing `.emscripten`. In a remote workspace, use a path on the extension host. With the setting empty, the extension tries the host’s `EMSDK` directory, then `emsdk` in the host user’s home directory, then `C:\emsdk` on Windows. With an explicit setting, it checks only that directory. An unusable setting stops Configure. Build can still use an existing build tree.
 
-Configure reports a nonzero exit code immediately. If the process ends without an exit code, Configure reports that and skips the lookup. A command starting with bare, unquoted `emcmake` (case-insensitive, optionally ending in `.bat`, `.cmd`, `.exe` or `.py`) also triggers a lookup on the extension host’s PATH. If that name is missing and the failure is still current, the status adds `<captured word> not found on VS Code's PATH`. **Output → Loka Preview** gives SDK setup instructions. Paths, quoted or escaped words, and other commands receive only the exit code. The task shell may have a different PATH. Its terminal shows the actual error.
+For each Configure and Build, the extension reads `EMSCRIPTEN_ROOT` and `NODE_JS` from the first usable SDK configuration. It prepends the SDK root, the compiler directory, and the directory containing Node to the task’s PATH, and sets `EMSDK` and `EMSDK_NODE`. It does not set `EMSDK_PYTHON`. Configure logs the selected SDK in **Output → Loka Preview**.
+
+If automatic discovery finds nothing, tasks inherit VS Code’s environment. When Configure exits with an error and its command starts with bare, unquoted `emcmake` (optionally suffixed with `.bat`, `.cmd`, `.exe` or `.py`, case-insensitive), the extension checks the task’s prepared PATH or the host PATH when inherited. A miss adds `<captured word> not found on VS Code's PATH` to the status. The output lists the SDK locations checked, and the task terminal shows the shell’s actual error.
+
+Alternatively, quit VS Code completely, activate the SDK environment in a shell (`source "<emsdk>/emsdk_env.sh"` on Linux/macOS or `emsdk_env.bat` in Windows Command Prompt), then start VS Code from that shell.
 
 ## Develop and test
 
