@@ -15,7 +15,7 @@ function fixture(command = 'configure', toolFound: (word: string, cwd: string) =
   let resolve!: (value: object) => void, reject!: (reason: unknown) => void;
   let throws = false;
   const reports: string[] = [];
-  const build = createBuild({...noSaves, fileAccepted() {}, toolFound,
+  const build = createBuild({...noSaves, fileAccepted() {}, toolFound: async (word, cwd) => toolFound(word, cwd),
     prepare(start) {
       const op = prepare(start);
       return op.kind === 'CONFIGURE' ? {...op, command} : op;
@@ -305,13 +305,12 @@ for (const entry of ['command', 'timer']) test(entry + ' drain fault releases de
 });
 
 test('Configure diagnoses only a matching failed process and uses the captured first word', async () => {
-  const sdk = 'install the Emscripten SDK and make it available to VS Code tasks';
-  for (const [command, word, result] of [
-    ['emcmake cmake', 'emcmake', 'emcmake not found; ' + sdk],
-    ['  "C:\\my tools\\emcmake.BAT" cmake', 'C:\\my tools\\emcmake.BAT', 'C:\\my tools\\emcmake.BAT not found; ' + sdk],
-    ["'my tool' arg", 'my tool', 'my tool not found; check loka.preview.configureCommand'],
-    ['tool arg', 'tool', 'Configure failed: 3'],
-    ['', '', 'Configure failed: 3'],
+  for (const [command, word] of [
+    ['emcmake cmake', 'emcmake'],
+    ['  "C:\\my tools\\emcmake.BAT" cmake', 'C:\\my tools\\emcmake.BAT'],
+    ["'my tool' arg", 'my tool'],
+    ['tool arg', 'tool'],
+    ['', ''],
   ]) {
     const probes: string[][] = [];
     const f = fixture(command, (name, cwd) => { probes.push([name, cwd]); return name === 'tool'; });
@@ -321,7 +320,11 @@ test('Configure diagnoses only a matching failed process and uses the captured f
     assert.deepEqual(probes, []);
     f.build.ended(execution, 3);
     assert.deepEqual(probes, word ? [[word, '/workspace']] : []);
-    assert.deepEqual(f.reports, [result]);
+    const failure = 'Configure failed: 3';
+    assert.deepEqual(f.reports, [failure]);
+    await tick();
+    assert.deepEqual(f.reports, word && word !== 'tool'
+      ? [failure, failure + '; ' + word + " not found on VS Code's PATH"] : [failure]);
   }
   const f = fixture('missing', assert.fail), execution = {};
   f.build.start('CONFIGURE'); f.resolve(execution); await tick(); f.build.ended(execution, 0);
@@ -334,4 +337,18 @@ test('Configure launch rejection and processless completion identify the operati
   f.build.start('CONFIGURE'); f.reject(); await tick();
   f.build.start('CONFIGURE'); f.resolve(execution); await tick(); f.build.taskEnded(execution);
   assert.deepEqual(f.reports, ['Configure failed: Error: execution', 'Configure ended without a process result']);
+});
+
+test('Configure skips assignment prefixes, shell words and expansions without echoing them', async () => {
+  for (const command of ['SDK_TOKEN=secret cmake', 'source setup.sh && cmake', '. setup.sh', 'CD src',
+    'export X=y', 'set X=y', 'if true', 'for x', 'call configure', '& configure', 'eval cmd', 'exec cmd',
+    'env cmake', '"$SDK/bin/tool"', '`which tool`', '%SDK%/tool', 'tool(arg)', 'tool&&next']) {
+    const probes: string[] = [];
+    const f = fixture(command, word => { probes.push(word); return false; });
+    const execution = {};
+    f.build.start('CONFIGURE'); f.resolve(execution); await tick(); f.build.ended(execution, 2);
+    await tick();
+    assert.deepEqual(probes, [], command);
+    assert.deepEqual(f.reports, ['Configure failed: 2'], command);
+  }
 });

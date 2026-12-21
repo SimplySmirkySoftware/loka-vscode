@@ -37,10 +37,10 @@ The defaults are `loka.preview.buildDirectory = build/wasm/web` and `loka.previe
 
 ### If Configure cannot find emcmake
 
-- **Linux and macOS** — Run `source <emsdk>/emsdk_env.sh` in your shell before starting VS Code from that shell. Alternatively, set `loka.preview.configureCommand` to a command that sources the script before running `emcmake` in the same shell.
+- **Linux and macOS** — Run `source <emsdk>/emsdk_env.sh` in your shell before starting VS Code from that shell.
 - **Windows** — Run `emsdk_env.bat` in a Command Prompt and start VS Code from that prompt. For a persistent environment, use `emsdk activate <version> --permanent` and restart VS Code with the updated environment.
 
-Configure always runs the configured task after admission. Only after a failure does the extension look up the first word on the extension host’s PATH (or check an explicit path from the task folder). The task shell may have a different PATH or supply a builtin. Its terminal shows the actual error.
+After an admitted Configure task fails, its exit code appears immediately. If the command starts with a literal executable name, the extension then looks it up on the extension host’s PATH (or checks an explicit path from the task folder). It skips assignment prefixes, common shell builtins such as `source`, and shell expansions. The task shell may have a different PATH. Its terminal shows the actual error.
 
 ## Develop and test
 

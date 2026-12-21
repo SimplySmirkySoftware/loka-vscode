@@ -50,22 +50,29 @@ export type BuildPorts<E extends object> = Readonly<{
   /** Cost: Build per new idle window; one timer, cancelled once on replacement, coverage or shutdown. */
   after(ms: number, callback: () => void): () => void;
   /** Cost: only after a Configure process fails; one host PATH lookup for its literal first word. */
-  toolFound(word: string, cwd: string): boolean;
-  /** Cost: one status per publication and one output line when a missing tool has guidance. */
-  report(message: string, detail?: string): void;
+  toolFound(word: string, cwd: string): Promise<boolean>;
+  /** Cost: one status write; detail amends only the still-current operation’s report. */
+  report(message: string, operation?: Operation, detail?: string): void;
   /** Nonthrowing asynchronous fault sink. Cost: once per failed settlement drain. */
   fault(error: unknown): void;
 }>;
 
-/** Cost: one failed Configure; scan its first word and ask the host at most once. */
-function missingConfigureTool(command: string, cwd: string, found: BuildPorts<object>['toolFound']): string | undefined {
+const shellWords = new Set(['source', '.', ':', 'cd', 'export', 'set', 'if', 'for', 'call', 'eval', 'exec',
+  'env', 'command', 'exit', 'echo', 'unset', 'alias', 'while', 'do', 'then', 'case', 'return', 'function', 'setlocal', 'rem']);
+
+/** Cost: scan only the first word; leave shell syntax to the task terminal. */
+function executableWord(command: string): string | undefined {
   const match = /^\s*(?:"([^"]+)"|'([^']+)'|([^\s'"]+))(?=\s|$)/.exec(command);
   const word = match && (match[1] ?? match[2] ?? match[3]);
-  if (!word || found(word, cwd)) return;
-  const hint = /(?:^|[\\/])emcmake(?:\.(?:bat|cmd|exe|py))?$/i.test(word)
-    ? 'install the Emscripten SDK and make it available to VS Code tasks'
-    : 'check loka.preview.configureCommand';
-  return word + ' not found; ' + hint;
+  if (word && /^[\p{L}\p{N}_.:/\\ +@-]+$/u.test(word) && !shellWords.has(word.toLowerCase())) return word;
+}
+
+const configureHelp = 'https://github.com/SimplySmirkySoftware/loka-vscode#if-configure-cannot-find-emcmake';
+function guidance(word: string): string {
+  return /(?:^|[\\/])emcmake(?:\.(?:bat|cmd|exe|py))?$/i.test(word)
+    ? 'Install and activate the Emscripten SDK. On Linux/macOS, source "<emsdk>/emsdk_env.sh". ' +
+      'On Windows, run emsdk_env.bat in Command Prompt. Start VS Code from that shell.'
+    : 'Check loka.preview.configureCommand in workspace settings and verify the executable path in the task terminal.';
 }
 
 /** Acquisition owns early end facts; the acquired identity selects its outcome. */
@@ -75,6 +82,7 @@ export type BuildRun<E> = Readonly<{kind: 'IDLE' | 'DISPOSED'}
   | {kind: 'RUNNING'; operation: Operation; execution: E}>;
 type Event<E> = Readonly<{kind: 'DISPOSE'} | Command | {kind: 'ANSWER'; yes: boolean} | {kind: 'SAVED'; scope: SaveScope} | {kind: 'WINDOW'; window: OpenWindow}
   | {kind: 'SETTLED'; request: Promise<void>} | {kind: 'WAKE'} | {kind: 'ACQUIRED'; execution: E}
+  | {kind: 'MISSING_TOOL'; operation: Operation; failure: string; word: string}
   | {kind: 'REJECTED'; error: unknown} | {kind: 'PROCESS_ENDED'; execution: E; exit: number | undefined}
   | {kind: 'TASK_ENDED'; execution: E}>;
 
@@ -140,9 +148,12 @@ export function createBuild<E extends object>(ports: BuildPorts<E>) {
             }
           }
         } else {
-          const missing = operation.kind === 'CONFIGURE' && missingConfigureTool(operation.command, operation.cwd, ports.toolFound);
-          if (missing) ports.report(missing, missing + '. See README: If Configure cannot find emcmake.');
-          else ports.report(name + ' failed: ' + String(exit));
+          const failure = name + ' failed: ' + String(exit);
+          const word = operation.kind === 'CONFIGURE' && executableWord(operation.command);
+          ports.report(failure, word ? operation : undefined);
+          if (word) void ports.toolFound(word, operation.cwd).then(found => {
+            if (!found) this.postAsync({kind: 'MISSING_TOOL', operation, failure, word});
+          }, ports.fault);
         }
         wakeIfDue();
       };
@@ -172,6 +183,11 @@ export function createBuild<E extends object>(ports: BuildPorts<E>) {
         } else execute(result, start.kind);
       };
       switch (event.kind) {
+        case 'MISSING_TOOL': {
+          const message = event.failure + '; ' + event.word + " not found on VS Code's PATH";
+          ports.report(message, event.operation, message + '. ' + guidance(event.word) + '\n' + configureHelp);
+          return;
+        }
         case 'SAVED': {
           const scope = event.scope;
           if (this.demand && sameScope(this.demand.scope, scope)) return;

@@ -318,7 +318,7 @@ export const steps = Object.freeze({
 });
 export const stepStatuses = Object.freeze({R3: 'Loka: Trust the workspace to build',
   R2: statuses.R, R4: 'Loka: Trust the workspace to build', K3: statuses.T3,
-  K2: 'Loka: Configure failed: 3', K4: 'Loka: ./missing-configure-tool not found; check loka.preview.configureCommand',
+  K2: 'Loka: Configure failed: 3', K4: "Loka: Configure failed: 127; ./missing-configure-tool not found on VS Code's PATH",
   K1: 'Loka: Configured', T3: statuses.T3, T2: statuses.T2});
 export const refusalText = 'Trust the workspace to select an example';
 // The page only reports what it shows; the comparison with refusalText happens in the launcher, so no value is spliced into evaluated code.

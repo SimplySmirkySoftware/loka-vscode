@@ -210,4 +210,4 @@ export class FakePanel {
 }
 
 /** Cost: command-only fixtures, no eligible scope or timer rows. */
-export const noSaves = {toolFound: () => true, saveScope: () => undefined, after: () => assert.fail('unexpected save timer')};
+export const noSaves = {toolFound: async () => true, saveScope: () => undefined, after: () => assert.fail('unexpected save timer')};
