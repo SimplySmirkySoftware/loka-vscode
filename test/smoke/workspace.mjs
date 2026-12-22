@@ -37,13 +37,13 @@ export function workspaceArgs(directory, workspace, shared = join(directory, 'sh
     `--shared-data-dir=${shared}`, '--disable-gpu', '--remote-debugging-port=0',
     '--skip-welcome', '--skip-release-notes', '--disable-telemetry', '--disable-updates', workspace];
 }
-export function checkWorkspaceFacts(facts, workspace, {trusted, defined, active = false}) {
+export function checkWorkspaceFacts(facts, workspace, {trusted, defined, active = false, installedPath = join(workspace, '.vscode/extensions/loka-preview')}) {
   assert.equal(facts.trusted, trusted, 'Workspace Trust');
   assert.equal(facts.defined, defined, 'workspace extension presence');
   assert.equal(facts.active, active, 'workspace extension activation');
   assert.deepEqual(facts.folders, [workspace], 'workspace folder');
-  assert.equal(facts.extensionPath, defined ? join(workspace, '.vscode/extensions/loka-preview') : null,
-    'extension must be loaded from placed copy');
+  assert.equal(facts.extensionPath, defined ? installedPath : null,
+    'installed extension location');
 }
 async function optionalJSON(file) {
   try { return JSON.parse(await readFile(file, 'utf8')); }
@@ -215,7 +215,43 @@ async function session(owner, executable, env, display, directory, workspace, ph
 export async function workspaceGuide(owner, session) {
   await session.command('workbench.action.closeAllEditors');
   await session.command('loka.preview.guide');
-  await owner.wait(() => session.cdp.evaluate(guideExpression), Date.now() + 10000, 'WG walkthrough step');
+  await owner.wait(() => session.cdp.evaluate(guideExpression), Date.now() + 10000, 'installed walkthrough step');
+}
+
+export async function runVsixCell(owner, executable, env, display, helpers, manifest) {
+  const directory = join(owner.directory, 'V');
+  const workspace = await fixture(directory);
+  await mkdir(join(workspace, 'cmake'));
+  await cp(join(env.LOKA_DIR, 'cmake/LokaWebApp.cmake'), join(workspace, 'cmake/LokaWebApp.cmake'));
+  const extensions = join(directory, 'ext');
+  // The pinned Linux archive provides its command-line launcher beside the Electron binary.
+  // Under WSL that launcher asks before running a Linux build; its documented variable answers it.
+  const install = spawnSync(join(dirname(executable), 'bin/code'), ['--install-extension', env.LOKA_SMOKE_VSIX,
+    '--extensions-dir', extensions, '--user-data-dir', join(directory, 'user')], {
+    env: {...env, ...display, DONT_PROMPT_WSL_INSTALL: '1'}, stdio: ['ignore', 'inherit', 'inherit'], timeout: 60000
+  });
+  assert.ifError(install.error);
+  assert.equal(install.status, 0, 'V CLI install');
+  // Observed on the pinned VS Code: Trust granted in the first second after a start leaves a
+  // CLI-installed extension disabled until a restart, and nothing observable says when that window
+  // has closed. The same profile enables it live when Trust comes a few seconds after a later start,
+  // which is the pace of a person. V therefore settles the profile with one untrusted launch and
+  // pauses before Trust; both pauses are that measured pace, not a readiness signal.
+  const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const first = await session(owner, executable, env, display, directory, workspace, 'V-first', undefined, helpers);
+  await pause(8000);
+  checkWorkspaceFacts(await first.facts(), workspace, {trusted: false, defined: false});
+  await first.quit();
+  const s = await session(owner, executable, env, display, directory, workspace, 'V', undefined, helpers);
+  await pause(5000);
+  await s.trust();
+  // Trust enables the extension; its commands exist only once the host has loaded it.
+  await owner.wait(async () => (await s.facts()).defined, Date.now() + 20000, 'VSIX-installed extension');
+  await workspaceGuide(owner, s);
+  checkWorkspaceFacts(await s.facts(), workspace, {trusted: true, defined: true, active: true,
+    installedPath: join(extensions, manifest.publisher + '.' + manifest.name + '-' + manifest.version)});
+  await s.quit();
+  console.log('[pass] V: VSIX-installed extension active and walkthrough visible');
 }
 
 /** W and WR own only fresh fixtures. Existing R/T/K/F launch behavior stays in run.mjs. */

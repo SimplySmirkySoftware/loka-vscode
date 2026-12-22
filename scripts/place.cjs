@@ -47,13 +47,18 @@ function destination(root) {
 function interrupt(point) {
   if (process.env.LOKA_PLACE_TEST_FAIL === point) process.exit(86);
 }
-function copyPayload(source, target) {
-  fs.mkdirSync(target);
+function copyPayload(source, target, patterns, relative = 'out') {
   for (const item of fs.readdirSync(source, {withFileTypes: true})) {
     const from = path.join(source, item.name), to = path.join(target, item.name);
-    if (item.isDirectory()) copyPayload(from, to);
-    else if (item.isFile()) { fs.copyFileSync(from, to); interrupt('mid-copy'); }
-    else throw new Error('Payload must contain only real files and directories: ' + from);
+    const name = relative + '/' + item.name;
+    if (item.isDirectory()) copyPayload(from, to, patterns, name);
+    else if (item.isFile()) {
+      if (patterns.some(pattern => path.posix.matchesGlob(name, pattern))) {
+        fs.mkdirSync(target, {recursive: true});
+        fs.copyFileSync(from, to);
+        interrupt('mid-copy');
+      }
+    } else throw new Error('Payload must contain only real files and directories: ' + from);
   }
 }
 /** Validate the rewritten manifest in its staged layout, without executing extension code.
@@ -117,17 +122,24 @@ function main(args) {
     interrupt('after-build');
     const generation = `gen-${Date.now()}-${process.pid}-${randomBytes(8).toString('hex')}`;
     stage = fs.mkdtempSync(path.join(owned.directory, '.stage-'));
-    copyPayload(payload, path.join(stage, generation));
-    fs.copyFileSync(path.join(extension, 'LICENSE.md'), path.join(stage, generation, 'LICENSE.md'));
     const manifest = JSON.parse(fs.readFileSync(path.join(extension, 'package.json'), 'utf8'));
+    const stagedGeneration = path.join(stage, generation);
+    copyPayload(payload, stagedGeneration, manifest.files.filter(pattern => pattern.startsWith('out/')));
+    for (const pattern of manifest.files.filter(pattern => !pattern.startsWith('out/') && pattern !== 'package.json')) {
+      const files = pattern.includes('*') ? fs.globSync(pattern, {cwd: extension}) : [pattern];
+      for (const file of files) {
+        const target = path.join(stagedGeneration, file);
+        fs.mkdirSync(path.dirname(target), {recursive: true});
+        fs.copyFileSync(path.join(extension, file), target);
+      }
+    }
     manifest.main = `./${generation}/extension.js`;
     for (const walk of manifest.contributes?.walkthroughs ?? []) {
       for (const {media} of walk.steps) {
         const source = media.markdown;
         media.markdown = generation + '/' + source;
         const file = path.join(stage, media.markdown);
-        fs.mkdirSync(path.dirname(file), {recursive: true});
-        fs.copyFileSync(path.join(extension, source), file);
+        if (!fs.statSync(file).isFile()) throw new Error('Missing staged walkthrough media: ' + source);
       }
     }
     const stagedManifest = path.join(stage, 'package.json');

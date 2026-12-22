@@ -28,7 +28,9 @@ function fixture(t) {
   fs.mkdirSync(workspace);
   fs.copyFileSync(script, path.join(extension, 'scripts/place.cjs'));
   fs.copyFileSync(new URL('../LICENSE.md', import.meta.url), path.join(extension, 'LICENSE.md'));
-  const manifest = {name: 'loka-preview', publisher: 'simplysmirkysoftware', main: './out/extension.js',
+  fs.copyFileSync(new URL('../README.md', import.meta.url), path.join(extension, 'README.md'));
+  const {files} = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url)));
+  const manifest = {files, name: 'loka-preview', publisher: 'simplysmirkysoftware', main: './out/extension.js',
     scripts: {build: 'node -e "process.exit(3)"'}};
   fs.writeFileSync(path.join(extension, 'package.json'), JSON.stringify(manifest));
   const payload = path.join(root, 'payload');

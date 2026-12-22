@@ -34,6 +34,15 @@ jobs:
           npm test
           LOKA_REQUIRE_NODE=1 LOKA_REQUIRE_VSCODE_ARTIFACT=1 bash scripts/test/VscodeLokaArtifactTest.sh
           bash scripts/test/VscodeLokaLauncherTest.sh
+      - name: Package and verify the VSIX
+        run: |
+          npm run package
+          LOKA_REQUIRE_VSIX=1 bash scripts/test/VscodeLokaVsixTest.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: loka-preview-vsix
+          path: extension/build/loka-preview-*.vsix
+          if-no-files-found: error
       - name: Read Loka pin
         id: loka
         run: |

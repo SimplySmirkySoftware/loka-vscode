@@ -2,7 +2,9 @@
   "name": "loka-preview",
   "version": "0.0.1",
   "private": true,
+  "files": ["package.json", "README.md", "LICENSE.md", "out/extension.js", "out/src/**/*.js", "walkthrough/**/*.md"],
   "scripts": {
+    "package": "npm run build && node scripts/package.cjs",
     "build": "node -e \"require('node:fs').rmSync('out',{recursive:true,force:true})\" && tsc -p .",
     "check": "tsc -p . --noEmit",
     "place": "node scripts/place.cjs",
@@ -12,6 +14,7 @@
   "devDependencies": {
     "@types/node": "24.19.2",
     "@types/vscode": "1.140.0",
+    "@vscode/vsce": "4.1.1",
     "typescript": "5.9.3"
   },
   "displayName": "Loka Preview",
