@@ -245,8 +245,9 @@ export async function runVsixCell(owner, executable, env, display, helpers, mani
   const s = await session(owner, executable, env, display, directory, workspace, 'V', undefined, helpers);
   await pause(5000);
   await s.trust();
-  // Trust enables the extension; its commands exist only once the host has loaded it.
-  await owner.wait(async () => (await s.facts()).defined, Date.now() + 20000, 'VSIX-installed extension');
+  // No Loka command runs before this: the workspace's own activation event must start the extension,
+  // as it does for a user who only opens and trusts the folder.
+  await owner.wait(async () => (await s.facts()).active, Date.now() + 20000, 'VSIX-installed extension activated by the workspace');
   await workspaceGuide(owner, s);
   checkWorkspaceFacts(await s.facts(), workspace, {trusted: true, defined: true, active: true,
     installedPath: join(extensions, manifest.publisher + '.' + manifest.name + '-' + manifest.version)});
