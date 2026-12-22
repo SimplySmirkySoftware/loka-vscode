@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {existsSync, mkdirSync, readFileSync, symlinkSync, unlinkSync, writeFileSync} from 'node:fs';
+import {promises, existsSync, mkdirSync, readFileSync, symlinkSync, unlinkSync, writeFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 import {dirname, join} from 'node:path';
 import {wire, createPanelAdapter} from '../src/wire.ts';
@@ -1039,10 +1039,11 @@ test('Configure without a catalog row reports the registration diagnostic once',
 });
 test('failed scaffold Configure leaves the created preview and does not start Build', async t => {
   const f = scaffoldFixture(t);
+  f.settings.configureCommand = JSON.stringify(process.execPath);
   f.command('thisFile'); f.picks[0].resolve(f.picks[0].items[0]); await settle();
   const execution = {};
   f.resolve(execution); await settle(); f.ended(execution, 3);
-  assert.equal(f.statuses.at(-1), 'Loka: Build failed: 3');
+  assert.equal(f.statuses.at(-1), 'Loka: Configure failed: 3');
   assert.match(readFileSync(f.target, 'utf8'), /#include "Card.hpp"/);
   assert.equal(f.tasks.length, 1); assert.equal(f.panels.length, 0);
 });
@@ -1059,3 +1060,53 @@ test('v2 root component scaffolds at the catalog convention inside the first fol
   assert.equal(readFileSync(join(f.root, 'previews/Card.cpp'), 'utf8'),
     '#include "WebPreviewEntry.hpp"\n#include "Card.hpp"\nLOKA_WEB_PREVIEW(Card)\n');
 });
+
+test('installed Configure guidance for bare emcmake', async t => {
+  const f = fixture(t);
+  t.mock.method(promises, 'stat', async () => { throw new Error('missing'); });
+  const written = new Promise<void>(resolve => { f.hooks.output = () => resolve(); });
+  f.settings.configureCommand = 'EmCmake.PY cmake';
+  f.command('configure'); f.settings.configureCommand = 'changed';
+  const execution = {};
+  f.resolve(execution); await settle(); f.ended(execution, 1);
+  assert.equal(f.statuses.at(-1), 'Loka: Configure failed: 1');
+  await written;
+  const message = "Configure failed: 1; EmCmake.PY not found on VS Code's PATH";
+  assert.equal(f.statuses.at(-1), 'Loka: ' + message);
+  assert.equal(f.output.length, 1);
+  assert.ok(f.output[0].startsWith(message));
+  assert.ok(f.output[0].endsWith('https://github.com/SimplySmirkySoftware/loka-vscode#if-configure-cannot-find-emcmake'));
+  assert.match(f.output[0], /source .*emsdk_env\.sh/);
+  assert.match(f.output[0], /emsdk_env\.bat.*Quit VS Code completely, then start it from that shell/);
+});
+
+for (const later of ['STARTING', 'RUNNING', 'Build', 'Configure', 'dispose']) {
+  test('pending Configure hint after ' + later + ' is discarded', async t => {
+    const f = fixture(t);
+    let miss!: (error: Error) => void;
+    const probe = new Promise<never>((_, reject) => { miss = reject; });
+    t.mock.method(promises, 'stat', () => probe);
+    f.settings.configureCommand = 'emcmake cmake';
+    f.command('configure');
+    const execution = {};
+    f.resolve(execution); await settle(); f.ended(execution, 1);
+    assert.equal(f.statuses.at(-1), 'Loka: Configure failed: 1');
+    if (later === 'dispose') f.activation.dispose();
+    else {
+      f.settings.configureCommand = 'source sdk.sh && emcmake';
+      f.command(later === 'Configure' ? 'configure' : 'build');
+      assert.equal(f.tasks.length, 2);
+      const next = {};
+      if (later !== 'STARTING') { f.resolve(next); await settle(); }
+      if (later === 'Build' || later === 'Configure') {
+        f.ended(next, 1);
+        assert.equal(f.statuses.at(-1), 'Loka: ' + later + ' failed: 1');
+      }
+    }
+    const statuses = [...f.statuses];
+    miss(new Error('missing'));
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.deepEqual(f.statuses, statuses);
+    assert.deepEqual(f.output, []);
+  });
+}

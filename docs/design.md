@@ -95,6 +95,14 @@ directory. The extension neither infers nor rewrites presets. For the presets in
 | web | `build/wasm/web` | `emcmake cmake --preset web` |
 | testing-web | `build/wasm/testing` | `emcmake cmake --preset testing-web` |
 
+A terminated Configure process reports `Configure ended without an exit code`. A nonzero exit is reported immediately. Only a bare, unquoted
+first word matching `emcmake` case-insensitively, optionally suffixed with `.bat`,
+`.cmd`, `.exe` or `.py`, triggers an asynchronous extension-host PATH lookup
+(PATHEXT on Windows). A miss appends `<captured word> not found on VS Code's PATH` and
+writes SDK instructions and the repository troubleshooting URL to Loka Preview output.
+Build accepts the hint only while idle, and the status writer checks that the same
+operation still owns the report. The task shell can have a different PATH.
+
 Use **Loka: Configure**, **Loka: Select Example**, **Loka: Build**, then
 **Loka: Open Preview**. Configure and Build share one task owner and refuse a
 second operation during acquisition or execution. Configure needs trust and a
@@ -264,7 +272,7 @@ these cells using ordinary installed drivers (no extension development path).
 
 | Launch | Cells, in order | Observation |
 | --- | --- | --- |
-| T3 | T1, K3, K2, K1, T3 | Grant trust; Build with no catalog starts no task (two-second window); Configure `exit 3` fails; update the folder setting to `exit 0` and Configure succeeds; first Open reports missing catalog. |
+| T3 | T1, K3, K2, K4, K1, T3 | Grant trust; Build with no catalog starts no task (two-second window); Configure `/bin/sh -c 'exit 3'` reports exit 3; T3 uses `/bin/sh` for the PATH probe and task automation profile; K4 checks exit 127 and the hint for bare `emcmake` when absent from the T3 launch PATH (`/usr/bin:/bin`), or plain exit 127 for `./missing-configure-tool` when a system emcmake is present; update the folder setting to `exit 0` and Configure succeeds; first Open reports missing catalog. |
 | R | R1, R3, R2, R4, R5 | Activation and six commands; Configure refusal; first Open refusal; Build refusal; Select Example refusal toast with no quick-input element, then successful command settlement after `notifications.clearAll`. No task starts throughout this suite. |
 | T2 | T1', T2 | Grant trust and first Open with the supplied built Web tree. |
 | F | F1–F10 | Configure, Build, first Open, Select Skin, Select Example, Build the selected example, Select Skin back to web, then successful and failing builds on save and creation of a component preview. |

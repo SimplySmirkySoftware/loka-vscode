@@ -35,6 +35,13 @@ For a header such as `src/Card.hpp` or `src/Card.h` that defines a non-template 
 
 The defaults are `loka.preview.buildDirectory = build/wasm/web` and `loka.preview.configureCommand = emcmake cmake --preset web`. Make emsdk available to VS Code tasks. For an app with a different build layout, set both values in the app workspace so Configure writes the catalog where Preview reads it. With a preview open, saving a C/C++ or CMake file can rebuild the selection. Set `loka.preview.buildOnSave` to `false` to disable this.
 
+### If Configure cannot find emcmake
+
+- **Linux and macOS** — Quit VS Code completely, run `source <emsdk>/emsdk_env.sh` in your shell, then start VS Code from that shell. A window opened while another VS Code instance is running keeps the old environment.
+- **Windows** — Quit VS Code completely, run `emsdk_env.bat` in a Command Prompt, then start VS Code from that prompt. For a persistent environment, use `emsdk activate <version> --permanent` and restart VS Code with the updated environment.
+
+Configure reports a nonzero exit code immediately. If the process ends without an exit code, Configure reports that and skips the lookup. A command starting with bare, unquoted `emcmake` (case-insensitive, optionally ending in `.bat`, `.cmd`, `.exe` or `.py`) also triggers a lookup on the extension host’s PATH. If that name is missing and the failure is still current, the status adds `<captured word> not found on VS Code's PATH`. **Output → Loka Preview** gives SDK setup instructions. Paths, quoted or escaped words, and other commands receive only the exit code. The task shell may have a different PATH. Its terminal shows the actual error.
+
 ## Develop and test
 
 After `npm ci`, run the source suite with **`npm test`** from the root. These checks run independently of the framework:

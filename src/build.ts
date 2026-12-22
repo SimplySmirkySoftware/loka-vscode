@@ -49,10 +49,20 @@ export type BuildPorts<E extends object> = Readonly<{
   saveScope(): SaveScope | undefined;
   /** Cost: Build per new idle window; one timer, cancelled once on replacement, coverage or shutdown. */
   after(ms: number, callback: () => void): () => void;
-  report(message: string): void;
+  /** Cost: only after a Configure process fails; at most one host PATH lookup for a bare emcmake launcher. */
+  toolFound(word: string, cwd: string): Promise<boolean>;
+  /** Cost: one status write; detail amends only the still-current operation’s report. */
+  report(message: string, operation?: Operation, detail?: string): void;
   /** Nonthrowing asynchronous fault sink. Cost: once per failed settlement drain. */
   fault(error: unknown): void;
 }>;
+
+/** Cost: match the bare launcher at the start, without parsing the task shell command. */
+const emcmakeWord = /^[ \t\r\n]*(emcmake(?:\.(?:bat|cmd|exe|py))?)(?=[ \t\r\n]|$)/i;
+const configureHelp = 'https://github.com/SimplySmirkySoftware/loka-vscode#if-configure-cannot-find-emcmake';
+const sdkGuidance = 'Install and activate the Emscripten SDK. On Linux/macOS, source "<emsdk>/emsdk_env.sh". ' +
+  'On Windows, run emsdk_env.bat in Command Prompt. Quit VS Code completely, then start it from that shell.';
+
 /** Acquisition owns early end facts; the acquired identity selects its outcome. */
 export type BuildRun<E> = Readonly<{kind: 'IDLE' | 'DISPOSED'}
   | {kind: 'ASKING'; offer: PreviewOffer}
@@ -60,6 +70,7 @@ export type BuildRun<E> = Readonly<{kind: 'IDLE' | 'DISPOSED'}
   | {kind: 'RUNNING'; operation: Operation; execution: E}>;
 type Event<E> = Readonly<{kind: 'DISPOSE'} | Command | {kind: 'ANSWER'; yes: boolean} | {kind: 'SAVED'; scope: SaveScope} | {kind: 'WINDOW'; window: OpenWindow}
   | {kind: 'SETTLED'; request: Promise<void>} | {kind: 'WAKE'} | {kind: 'ACQUIRED'; execution: E}
+  | {kind: 'MISSING_TOOL'; operation: Operation; failure: string; word: string}
   | {kind: 'REJECTED'; error: unknown} | {kind: 'PROCESS_ENDED'; execution: E; exit: number | undefined}
   | {kind: 'TASK_ENDED'; execution: E}>;
 
@@ -110,7 +121,9 @@ export function createBuild<E extends object>(ports: BuildPorts<E>) {
         if (this.run.kind !== 'RUNNING') return;
         const operation = this.run.operation;
         this.run = {kind: 'IDLE'};
-        if (!process) ports.report('Build ended without a process result');
+        const name = operation.kind === 'CONFIGURE' ? 'Configure' : 'Build';
+        if (!process) ports.report(name + ' ended without a process result');
+        else if (operation.kind === 'CONFIGURE' && exit === undefined) ports.report('Configure ended without an exit code');
         else if (exit === 0) {
           if (operation.kind === 'CONFIGURE') {
             if (operation.resume) this.mailbox.post(operation.resume);
@@ -123,8 +136,14 @@ export function createBuild<E extends object>(ports: BuildPorts<E>) {
               void request.then(() => this.postAsync({kind: 'SETTLED', request}));
             }
           }
+        } else {
+          const failure = name + ' failed: ' + String(exit);
+          const word = operation.kind === 'CONFIGURE' && emcmakeWord.exec(operation.command)?.[1];
+          ports.report(failure, word ? operation : undefined);
+          if (word) void ports.toolFound(word, operation.cwd).then(found => {
+            if (!found) this.postAsync({kind: 'MISSING_TOOL', operation, failure, word});
+          }, ports.fault);
         }
-        else ports.report('Build failed: ' + String(exit));
         wakeIfDue();
       };
       /** Cost: one prepared result; start at most one native task or publish its diagnostic. */
@@ -153,6 +172,12 @@ export function createBuild<E extends object>(ports: BuildPorts<E>) {
         } else execute(result, start.kind);
       };
       switch (event.kind) {
+        case 'MISSING_TOOL': {
+          if (this.run.kind !== 'IDLE') return;
+          const message = `${event.failure}; ${event.word} not found on VS Code's PATH`;
+          ports.report(message, event.operation, message + '. ' + sdkGuidance + '\n' + configureHelp);
+          return;
+        }
         case 'SAVED': {
           const scope = event.scope;
           if (this.demand && sameScope(this.demand.scope, scope)) return;
@@ -207,8 +232,9 @@ export function createBuild<E extends object>(ports: BuildPorts<E>) {
         }
         case 'REJECTED':
           if (this.run.kind !== 'STARTING') return;
+          const name = this.run.operation.kind === 'CONFIGURE' ? 'Configure' : 'Build';
           this.run = {kind: 'IDLE'};
-          ports.report('Build failed: ' + String(event.error));
+          ports.report(name + ' failed: ' + String(event.error));
           wakeIfDue();
           return;
         case 'PROCESS_ENDED': case 'TASK_ENDED': {

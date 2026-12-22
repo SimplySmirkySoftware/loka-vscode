@@ -8,8 +8,9 @@ import {readCatalog, currentExample, previewForFile} from './catalog.ts';
 import {qualifiedPreviewName} from './scaffold.ts';
 import {currentSkin} from './skin.ts';
 import {legacySkinNames} from './skins.ts';
-import type {FilePreview, FileStart, PreviewOffer, SaveScope} from './build.ts';
+import type {FilePreview, FileStart, Operation, PreviewOffer, SaveScope} from './build.ts';
 import {createSelection} from './selection.ts';
+import {toolFound} from './configureTool.ts';
 import {createBuild} from './build.ts';
 
 type PanelAdapter = PreviewPanel & Readonly<{
@@ -109,8 +110,12 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext,
   /** Cost: each task or replacement once; read one folder-scoped setting. */
   const setting = (name: 'buildDirectory' | 'configureCommand', scope = folder()?.uri): string =>
     api.workspace.getConfiguration('loka.preview', scope).get<string>(name)!;
+  let reportedOperation: Operation | undefined;
   /** Cost: each owner status publication; one status item write. */
-  const report = (message: string): void => { status.text = 'Loka: ' + message; };
+  const report = (message: string, operation?: Operation): void => {
+    reportedOperation = operation;
+    status.text = 'Loka: ' + message;
+  };
   /** Cost: each skin read/write; one folder-qualified preference key. */
   const skinKey = (folderUri: string): string => 'loka.preview.skin:' + folderUri;
   /** Cost: scope check or catalog preparation once; read one folder setting, no rows. */
@@ -202,7 +207,13 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext,
       },
     };
   };
-  const build = createBuild<vscode.TaskExecution>({admitted, fault, report, saveScope,
+  const build = createBuild<vscode.TaskExecution>({admitted, fault, toolFound, saveScope,
+    /** Cost: retain one settled operation identity; one comparison per hint, invalidated by any status write. */
+    report(message, operation, detail) {
+      if (detail && reportedOperation !== operation) return;
+      report(message, detail ? undefined : operation);
+      if (detail) output.appendLine(detail);
+    },
     /** Cost: Build once per idle window; schedule one activation timer, no rows. */
     after(ms, callback) {
       const timer = setTimeout(callback, ms);

@@ -15,8 +15,8 @@ const here = dirname(fileURLToPath(import.meta.url));
 export const extension = resolve(here, '../..');
 export const statuses = Object.freeze({R: 'Loka: Trust the workspace to preview',
   T3: 'Loka: Web catalog missing; run Configure', T2: 'Loka: Running', F: 'Loka: Running'});
-const cells = {F: 'F1 F2 F3 F4 F5 F6 F7 F8 F9 F10', R: 'R1 R3 R2 R4 R5', T3: 'T1 K3 K2 K1 T3', T2: "T1' T2"};
-const allCells = "R1 R2 R3 R4 R5 T1 K3 K2 K1 T3 T1' T2 F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 W WR";
+const cells = {F: 'F1 F2 F3 F4 F5 F6 F7 F8 F9 F10', R: 'R1 R3 R2 R4 R5', T3: 'T1 K3 K2 K4 K1 T3', T2: "T1' T2"};
+const allCells = "R1 R2 R3 R4 R5 T1 K3 K2 K4 K1 T3 T1' T2 F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 W WR";
 const manifest = JSON.parse(await readFile(join(extension, 'package.json'), 'utf8'));
 const commands = manifest.contributes.commands.map(item => item.command);
 export const pin = JSON.parse(await readFile(join(here, 'vscode-pin.json'), 'utf8'));
@@ -311,14 +311,15 @@ function cdpConnection(owner, target) {
 /** One table owns order and next-step budgets. Facts remain suite-owned. */
 export const steps = Object.freeze({
   T3: [['T1', 'ready'], ['T1', 'trusted'], ['K3', 'observed'], ['K2', 'observed', 45000],
-    ['K1', 'observed', 45000], ['T3', 'observed']],
+    ['K4', 'observed', 45000], ['K1', 'observed', 45000], ['T3', 'observed']],
   R: [['R1', 'observed'], ['R3', 'observed'], ['R2', 'observed'], ['R4', 'observed'],
     ['R5', 'toast'], ['R5', 'cleared']],
   T2: [["T1'", 'ready'], ["T1'", 'trusted'], ['T2', 'observed']]
 });
 export const stepStatuses = Object.freeze({R3: 'Loka: Trust the workspace to build',
   R2: statuses.R, R4: 'Loka: Trust the workspace to build', K3: statuses.T3,
-  K2: 'Loka: Build failed: 3', K1: 'Loka: Configured', T3: statuses.T3, T2: statuses.T2});
+  K2: 'Loka: Configure failed: 3', K4: 'Loka: Configure failed: 127',
+  K1: 'Loka: Configured', T3: statuses.T3, T2: statuses.T2});
 export const refusalText = 'Trust the workspace to select an example';
 // The page only reports what it shows; the comparison with refusalText happens in the launcher, so no value is spliced into evaluated code.
 export const toastExpression = `(() => ({text: [...document.querySelectorAll('.notifications-toasts .notification-list-item')].map(e => e.textContent).join('\\n'), picker: !!document.querySelector('.quick-input-widget')}))()`;
@@ -447,7 +448,7 @@ export async function handshake(owner, cell, files, connect = connectCDP) {
         trusted: phase !== 'ready' && cell.kind !== 'R', panel: ['R2', 'T3', 'T2'].includes(name)
       });
       if (invalid.length) throw new Error(invalid.join('; '));
-      if (['K1', 'K2'].includes(name) && (facts.starts !== 1 || facts.exit !== (name === 'K1' ? 0 : 3)))
+      if (['K1', 'K2', 'K4'].includes(name) && (facts.starts !== 1 || facts.exit !== ({K1: 0, K2: 3, K4: 127}[name])))
         throw new Error('Task outcome');
       if ((cell.kind === 'R' || name === 'K3') && (facts.starts !== 0 || facts.executions !== 0))
         throw new Error('Unexpected task start');
@@ -466,17 +467,19 @@ export async function handshake(owner, cell, files, connect = connectCDP) {
       } else if (name === 'T2') {
         console.log(`[skip] T2 image preview: selected module ${cell.moduleId}`);
       }
-      if (stepStatuses[name]) {
+      const expectedStatus = name === 'K4' && cell.missingEmcmake
+        ? "Loka: Configure failed: 127; emcmake not found on VS Code's PATH" : stepStatuses[name];
+      if (expectedStatus) {
         let last = '';
         try {
           await owner.wait(async () => {
             await errorCheck();
             last = await cdp.evaluate(statusExpression);
-            return last === stepStatuses[name];
+            return last === expectedStatus;
           }, observationDeadline, 'status');
         } catch (error) {
           await errorCheck();
-          throw new Error(`${error.message}; expected ${JSON.stringify(stepStatuses[name])}, last read ${JSON.stringify(last)}`);
+          throw new Error(`${error.message}; expected ${JSON.stringify(expectedStatus)}, last read ${JSON.stringify(last)}`);
         }
       }
       if (name === 'R4' || name === 'R5') {
@@ -558,6 +561,14 @@ export async function copyFlowSource(lokaDir, destination) {
   }
 }
 
+const t3Shell = '/bin/sh';
+
+export function workspaceSettings(kind, buildDirectory, configureCommand) {
+  const settings = {'loka.preview.buildDirectory': buildDirectory, 'loka.preview.configureCommand': configureCommand};
+  if (kind === 'T3') settings['terminal.integrated.automationProfile.linux'] = {path: t3Shell};
+  return settings;
+}
+
 export async function main(env = process.env) {
   if (!env.LOKA_SMOKE_RUN_ROOT) throw new Error('LOKA_SMOKE_RUN_ROOT hand-off required');
   let executable, invalid;
@@ -583,11 +594,11 @@ export async function main(env = process.env) {
         const workspace = join(directory, 'ws');
         const buildDirectory = kind === 'T2' ? env.LOKA_WEB_BUILD : join(directory, kind === 'F' ? 'web-build' : 'missing-build');
         if (kind === 'F') await copyFlowSource(env.LOKA_DIR, workspace);
-        const configureCommand = kind === 'F' ? `emcmake cmake -S ${shellQuote(workspace)} --preset web -B ${shellQuote(buildDirectory)}` : 'exit 3';
+        const configureCommand = kind === 'F' ? `emcmake cmake -S ${shellQuote(workspace)} --preset web -B ${shellQuote(buildDirectory)}` : "/bin/sh -c 'exit 3'";
         const skins = kind === 'F' ? flow.skins(JSON.parse(await readFile(join(env.LOKA_DIR, 'tools/style-vocab.json'), 'utf8'))) : undefined;
         await mkdir(join(workspace, '.vscode'), {recursive: true});
         await mkdir(join(directory, 'user')); await mkdir(join(directory, 'ext'));
-        await writeFile(join(workspace, '.vscode/settings.json'), JSON.stringify({'loka.preview.buildDirectory': buildDirectory, 'loka.preview.configureCommand': configureCommand}));
+        await writeFile(join(workspace, '.vscode/settings.json'), JSON.stringify(workspaceSettings(kind, buildDirectory, configureCommand)));
         if (skins) await writeFile(join(directory, 'flow.json'), JSON.stringify({webSkins: skins}));
         owner.cellDirectory = directory;
         const args = [`--user-data-dir=${directory}/user`, `--extensions-dir=${directory}/ext`,
@@ -595,9 +606,19 @@ export async function main(env = process.env) {
           '--disable-gpu', '--remote-debugging-port=0', workspace];
         console.log(kind + ': argv=' + JSON.stringify([executable, ...args]));
         const childEnv = {...env, ...display, LOKA_SMOKE_CELL: directory, LOKA_SMOKE_KIND: kind};
+        let missingEmcmake = false;
+        if (kind === 'T3') {
+          // This launch only runs shell controls. Keep the SDK environment for the separate F launch.
+          childEnv.PATH = '/usr/bin:/bin';
+          childEnv.VSCODE_CLI = '1';
+          const probe = spawnSync(t3Shell, ['-c', 'command -v emcmake'], {env: childEnv});
+          if (probe.error || probe.status === null) throw probe.error ?? new Error('Cannot check T3 PATH');
+          missingEmcmake = probe.status !== 0;
+          childEnv.LOKA_SMOKE_MISSING_EMCMAKE = missingEmcmake ? '1' : '0';
+        }
         delete childEnv.WAYLAND_DISPLAY;
         const started = owner.startCode(executable, args, childEnv);
-        await handshake(owner, {kind, workspace, buildDirectory, started, skins, moduleId}, {
+        await handshake(owner, {kind, workspace, buildDirectory, started, skins, moduleId, missingEmcmake}, {
           read: name => optionalRead(join(directory, name)),
           go: n => writeFile(join(directory, `go-${n}`), '', {flag: 'wx'})
         });
