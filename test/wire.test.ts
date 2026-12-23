@@ -16,7 +16,7 @@ function fixture(t: {after(fn: () => void): void}, memento?: Parameters<typeof f
 }
 test('commands reach owners; panel options, resource roots, URI and task cwd are exact', async t => {
   const f = fixture(t);
-  assert.deepEqual([...f.commands.keys()], ['loka.preview.open', 'loka.preview.build', 'loka.preview.reload', 'loka.preview.configure', 'loka.preview.selectExample', 'loka.preview.selectSkin', 'loka.preview.thisFile']);
+  assert.deepEqual([...f.commands.keys()], ['loka.preview.open', 'loka.preview.build', 'loka.preview.reload', 'loka.preview.configure', 'loka.preview.selectExample', 'loka.preview.selectSkin', 'loka.preview.thisFile', 'loka.preview.checkSdk', 'loka.preview.guide']);
   f.command('reload'); assert.equal(f.panels.length, 0);
   f.command('open'); f.command('open'); const p = f.panels[0];
   assert.equal(f.panels.length, 1); assert.equal(p.reveals, 1);
@@ -1174,4 +1174,89 @@ test('failed Configure probes the captured SDK PATH', async t => {
   assert.deepEqual(probes, [first, ...extensions.map(ext => first + ext), join(compiler, sdkLauncher)]);
   assert.equal(f.statuses.at(-1), 'Loka: Configure failed: 3');
   assert.deepEqual(f.output, ['Using Emscripten SDK at ' + f.root]);
+});
+
+const contextWrite = (fact: string) => ['setContext', 'loka.preview.' + fact, true];
+
+test('guide opens the contributed walkthrough and runs no setup command', async t => {
+  const f = fixture(t);
+  await f.command('guide');
+  assert.deepEqual(f.dispatched, [['workbench.action.openWalkthrough', 'simplysmirkysoftware.loka-preview#getStarted']]);
+  assert.equal(f.tasks.length + f.writes.length + f.catalogReads.length, 0);
+});
+
+test('checkSdk reports the scoped search and publishes discovery only on a hit', t => {
+  const f = fixture(t);
+  f.settings.emsdk = 'local SDK';
+  const sdk = join(f.root, f.settings.emsdk);
+  f.command('checkSdk');
+  assert.equal(f.statuses.at(-1), 'Loka: Emscripten SDK not found at local SDK; check loka.preview.emsdk');
+  assert.deepEqual(f.output, ['Set loka.preview.emsdk to the Emscripten SDK folder. Searched: ' + sdk + '.']);
+  assert.deepEqual(f.dispatched, []);
+  writeSdkLauncher(sdk);
+  writeFileSync(join(sdk, '.emscripten'), '');
+  f.command('checkSdk');
+  assert.equal(f.statuses.at(-1), 'Loka: Emscripten SDK found at ' + sdk);
+  assert.deepEqual(f.dispatched, [contextWrite('sdkFound')]);
+  assert.equal(f.tasks.length + f.writes.length + f.catalogReads.length, 0);
+});
+
+test('checkSdk in an untrusted workspace returns before SDK discovery', t => {
+  const f = fixture(t);
+  f.trust(false);
+  f.api.workspace.getConfiguration = assert.fail;
+  f.command('checkSdk');
+  assert.deepEqual(f.statuses, ['Loka: Trust the workspace to build']);
+  assert.deepEqual(f.dispatched, []);
+  assert.equal(f.output.length + f.tasks.length + f.writes.length, 0);
+});
+
+test('Configure publishes SDK discovery at admission and catalog completion only after a valid read', async t => {
+  const f = fixture(t);
+  f.settings.emsdk = '.';
+  writeSdkLauncher(f.root);
+  writeFileSync(join(f.root, '.emscripten'), '');
+  for (const [catalog, exit] of [['valid', 3], ['malformed', 0], ['valid', 0]] as const) {
+    if (catalog === 'valid') f.catalog();
+    else writeFileSync(join(f.root, 'loka-web-apps.json'), '{');
+    f.dispatched.length = 0;
+    f.command('configure');
+    assert.deepEqual(f.dispatched, [contextWrite('sdkFound')]);
+    const execution = {};
+    f.resolve(execution); await settle(); f.ended(execution, exit);
+    assert.deepEqual(f.dispatched.slice(1), !exit && catalog === 'valid' ? [contextWrite('configured')] : []);
+  }
+});
+
+test('Build publishes completion only for its own successful process exit', async t => {
+  const f = fixture(t);
+  for (const exit of [3, 0]) {
+    f.dispatched.length = 0;
+    f.command('build');
+    const execution = {};
+    f.resolve(execution); await settle(); f.ended({}, 0);
+    assert.deepEqual(f.dispatched, [contextWrite('configured')]);
+    f.ended(execution, exit);
+    assert.deepEqual(f.dispatched.slice(1), exit ? [] : [contextWrite('built')]);
+  }
+});
+
+test('Select needs a committed picker choice and Open needs successful document startup', async t => {
+  const f = fixture(t);
+  const cancel = f.command('selectExample');
+  f.picks[0].resolve(undefined); await cancel;
+  const reject = f.command('selectExample');
+  f.picks[1].resolve(f.picks[1].items[0]); await settle();
+  f.writes[0].reject(new Error('save failed')); await reject;
+  assert.deepEqual(f.dispatched, [contextWrite('configured'), contextWrite('configured')]);
+  await choose(f, 1);
+  assert.deepEqual(f.dispatched.at(-1), contextWrite('selected'));
+  f.dispatched.length = 0;
+  f.command('open');
+  f.panels[0].receive('started', {status: 2});
+  assert.deepEqual(f.dispatched, [contextWrite('configured')]);
+  f.panels[0].destroy();
+  f.command('open');
+  f.panels[1].receive('started', {status: 0});
+  assert.deepEqual(f.dispatched.slice(1), [contextWrite('configured'), contextWrite('opened')]);
 });

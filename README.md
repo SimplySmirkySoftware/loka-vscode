@@ -19,6 +19,16 @@ Placement writes `.vscode/extensions/loka-preview` in the destination workspace.
 npm run place:clean -- /absolute/Workspace
 ```
 
+## Getting started
+
+Open the Command Palette and run **Loka: Getting Started**. The walkthrough gives each step its own button.
+
+1. **Check the Emscripten SDK** to see which SDK the tasks will use.
+2. **Configure** to generate the Web build catalog.
+3. **Select a preview** to choose an app or component from the catalog.
+4. **Build** to compile the selected target.
+5. **Open the preview** to start the module in the Loka Preview panel.
+
 ## Preview commands
 
 | Command palette entry | Action |
@@ -37,7 +47,7 @@ The defaults are `loka.preview.buildDirectory = build/wasm/web` and `loka.previe
 
 ### If Configure cannot find emcmake
 
-Set `loka.preview.emsdk` to the root folder of your activated Emscripten SDK, the folder containing `upstream/emscripten/emcmake` (the `emcmake.bat` launcher on Windows). In a remote workspace, use a path on the extension host. With the setting empty, the extension tries the host’s `EMSDK` directory if its path is absolute, then `emsdk` in the host user’s home directory, then `C:\emsdk` on Windows. With an explicit setting, it resolves relative paths against the workspace folder and checks only that directory. An unusable setting stops Configure. Build can still use an existing build tree.
+If you need the SDK, follow the [Emscripten installation instructions](https://emscripten.org/docs/getting_started/downloads.html) to install and activate it. Set `loka.preview.emsdk` to the root folder of your activated Emscripten SDK, the folder containing `upstream/emscripten/emcmake` (the `emcmake.bat` launcher on Windows). In a remote workspace, use a path on the extension host. With the setting empty, the extension tries the host’s `EMSDK` directory if its path is absolute, then `emsdk` in the host user’s home directory, then `C:\emsdk` on Windows. With an explicit setting, it resolves relative paths against the workspace folder and checks only that directory. An unusable setting stops Configure. Build can still use an existing build tree.
 
 Configure and Build use the first SDK whose launcher and root `.emscripten` are both regular files. The launcher also needs execute permission on POSIX. With an SDK selected, the task PATH contains the SDK root and its `upstream/emscripten` directory followed by the extension host’s PATH, so for tools available only through `terminal.integrated.env.*`, put them on VS Code’s PATH or leave `loka.preview.emsdk` empty with no SDK in the searched locations. It sets `EMSDK` to the root and `EM_CONFIG` to `<root>/.emscripten`. Emscripten reads its own Node configuration. The extension inherits `EMSDK_NODE`. Configure logs the selected SDK in **Output → Loka Preview**.
 

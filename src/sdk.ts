@@ -4,6 +4,14 @@ import {posix, win32} from 'node:path';
 export type Sdk = Readonly<{kind: 'found'; root: string; env: Readonly<Record<string, string>>}
   | {kind: 'absent'; searched: readonly string[]}>;
 
+/** Cost: Check SDK or refused Configure once; format the setting the user can correct. */
+export const sdkMissing = (setting: string): string =>
+  'Emscripten SDK not found' + (setting ? ' at ' + setting : '') + '; check loka.preview.emsdk';
+
+/** Cost: Check SDK or a failed Configure hint once; list the captured search roots. */
+export const sdkSearchGuidance = (searched: readonly string[]): string =>
+  'Set loka.preview.emsdk to the Emscripten SDK folder. Searched: ' + searched.join(', ') + '.';
+
 /** Cost: one environment lookup on POSIX, one key scan on Windows. */
 export function pathKey(env: NodeJS.ProcessEnv, windows: boolean): string {
   return (windows && Object.keys(env).find(key => key.toUpperCase() === 'PATH')) || 'PATH';

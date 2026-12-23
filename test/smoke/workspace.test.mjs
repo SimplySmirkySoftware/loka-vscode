@@ -5,7 +5,7 @@ import {mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {checkWorkspaceFacts, workspaceArgs, recommendationExpression, cancelInstallExpression,
-  normalStatus, markedStatus, recommendations, recommendationDiagnostic} from './workspace.mjs';
+  normalStatus, markedStatus, workspaceGuide, recommendations, recommendationDiagnostic} from './workspace.mjs';
 
 test('workspace launches isolate trust and use an ordinary installed driver', () => {
   for (const shared of [undefined, '/cell/fresh-shared']) {
@@ -45,6 +45,23 @@ test('recommendation row must belong to the Workspace Recommendations pane', () 
   delete row.offsetParent; action.offsetParent = null;
   assert.equal(vm.runInNewContext(recommendationExpression, {document}), false);
 });
+test('WG requires a visible step from the installed Loka walkthrough after manual open', async () => {
+  for (const state of ['visible', 'hidden', 'other guide']) {
+    const calls = [];
+    const session = {async command(id) { calls.push(id); }, cdp: {evaluate(expression) {
+      assert.deepEqual(calls, ['workbench.action.closeAllEditors', 'loka.preview.guide']);
+      const document = {querySelectorAll(selector) {
+        assert.equal(selector, 'button[data-step-id="simplysmirkysoftware.loka-preview#getStarted#checkSdk"]');
+        return state === 'other guide' ? [] : [{checkVisibility: () => state === 'visible'}];
+      }};
+      return vm.runInNewContext(expression, {document});
+    }}};
+    const owner = {async wait(read) { assert.ok(await read(), 'guide missing'); }};
+    if (state === 'visible') await workspaceGuide(owner, session);
+    else await assert.rejects(workspaceGuide(owner, session), /guide missing/);
+  }
+});
+
 const manifestPath = '.vscode/extensions/loka-preview/package.json';
 const configPath = '.vscode/extensions.json';
 const timeoutPrefix = 'Workspace Recommendations Loka Preview row timed out; view=';

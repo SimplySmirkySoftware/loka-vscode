@@ -335,6 +335,9 @@ exports.runSuite = async function (vscode, directory, kind, life) {
       const expected = [sdk, join(sdk, '.emscripten'), '/bin/true', ''].join('\n');
       if (await fs.readFile(join(sdk, 'ran'), 'utf8') !== expected) throw new Error('K5 fake emcmake received unexpected SDK environment or argument');
       await step('K5', 'observed', task);
+      await life.command(vscode, 'workbench.action.closeAllEditors');
+      await life.command(vscode, 'loka.preview.guide');
+      await step('G');
     }
     await open(kind);
   }

@@ -4,6 +4,8 @@ import {cp, mkdir, readFile, rename, rm, writeFile} from 'node:fs/promises';
 import {dirname, join, resolve} from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 
+import {guideExpression} from './observe.mjs';
+
 const here = dirname(fileURLToPath(import.meta.url));
 const extension = resolve(here, '../..');
 const installCommand = 'workbench.extensions.action.installWorkspaceRecommendedExtensions';
@@ -141,7 +143,7 @@ async function fixture(directory) {
     extensionKind: ['workspace', 'ui'], capabilities: {untrustedWorkspaces: {supported: true}}}));
   await writeFile(join(directory, 'user/User/settings.json'), JSON.stringify({'git.enabled': false,
     'security.workspace.trust.enabled': true, 'security.workspace.trust.startupPrompt': 'never',
-    'workbench.startupEditor': 'none', 'extensions.autoUpdate': false, 'extensions.autoCheckUpdates': false}));
+    'workbench.welcomePage.walkthroughs.openOnInstall': false, 'workbench.startupEditor': 'none', 'extensions.autoUpdate': false, 'extensions.autoCheckUpdates': false}));
   await writeFile(join(workspace, '.vscode/settings.json'), JSON.stringify({
     'loka.preview.buildDirectory': join(directory, 'missing-build')}));
   // No extensions.json: recommendations must come from the local placed directory.
@@ -209,6 +211,13 @@ async function session(owner, executable, env, display, directory, workspace, ph
   };
 }
 
+/** Cost: one trusted W session, two driver commands and a bounded workbench observation. */
+export async function workspaceGuide(owner, session) {
+  await session.command('workbench.action.closeAllEditors');
+  await session.command('loka.preview.guide');
+  await owner.wait(() => session.cdp.evaluate(guideExpression), Date.now() + 10000, 'WG walkthrough step');
+}
+
 /** W and WR own only fresh fixtures. Existing R/T/K/F launch behavior stays in run.mjs. */
 export async function runWorkspaceCells(owner, executable, env, display, helpers) {
   const directory = join(owner.directory, 'W'), workspace = await fixture(directory);
@@ -221,6 +230,9 @@ export async function runWorkspaceCells(owner, executable, env, display, helpers
     await s.trust(); await s.recommendations(); await s.command(installCommand);
     await owner.wait(async () => (await s.facts()).defined, Date.now() + 15000, 'installed extension');
     await s.opened(normalStatus);
+    phase = 'WG';
+    await workspaceGuide(owner, s);
+    console.log('[pass] WG: workspace-installed walkthrough opened');
     await s.quit();
     assert.deepEqual(installation(directory, workspace), expectedRecord, 'installed record');
     console.log('[pass] W3: installed ordinary workspace extension and activated placed copy');

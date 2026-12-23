@@ -1,4 +1,4 @@
-import type {Sdk} from './sdk.ts';
+import {sdkSearchGuidance, type Sdk} from './sdk.ts';
 import type {App} from './catalog.ts';
 import {createMailbox} from './mailbox.ts';
 
@@ -52,8 +52,8 @@ export type BuildPorts<E extends object> = Readonly<{
   after(ms: number, callback: () => void): () => void;
   /** Cost: only after a Configure process fails; at most one task PATH lookup for a bare emcmake launcher. */
   toolFound(word: string, cwd: string, env?: Readonly<Record<string, string>>): Promise<boolean>;
-  /** Cost: one status write; detail amends only the still-current operation’s report. */
-  report(message: string, operation?: Operation, detail?: string): void;
+  /** Cost: one status write; Configure success checks the catalog, late detail amends only its operation. */
+  report(message: string, cause?: Operation | 'configured', detail?: string): void;
   /** Nonthrowing asynchronous fault sink. Cost: once per failed settlement drain. */
   fault(error: unknown): void;
 }>;
@@ -61,7 +61,6 @@ export type BuildPorts<E extends object> = Readonly<{
 /** Cost: match the bare launcher at the start, without parsing the task shell command. */
 const emcmakeWord = /^[ \t\r\n]*(emcmake(?:\.(?:bat|cmd|exe|py))?)(?=[ \t\r\n]|$)/i;
 const configureHelp = 'https://github.com/SimplySmirkySoftware/loka-vscode#if-configure-cannot-find-emcmake';
-const sdkGuidance = 'Set loka.preview.emsdk to the Emscripten SDK folder.';
 
 /** Acquisition owns early end facts; the acquired identity selects its outcome. */
 export type BuildRun<E> = Readonly<{kind: 'IDLE' | 'DISPOSED'}
@@ -127,7 +126,7 @@ export function createBuild<E extends object>(ports: BuildPorts<E>) {
         else if (exit === 0) {
           if (operation.kind === 'CONFIGURE') {
             if (operation.resume) this.mailbox.post(operation.resume);
-            ports.report('Configured');
+            ports.report('Configured', 'configured');
           } else {
             ports.report('Built ' + operation.target);
             const request = ports.reload(operation.display);
@@ -177,7 +176,7 @@ export function createBuild<E extends object>(ports: BuildPorts<E>) {
           const message = `${event.failure}; ${event.word} not found on VS Code's PATH`;
           const sdk = event.operation.sdk;
           const searched = sdk.kind === 'absent' ? sdk.searched : [sdk.root];
-          ports.report(message, event.operation, sdkGuidance + ' Searched: ' + searched.join(', ') + '.\n' + message + '\n' + configureHelp);
+          ports.report(message, event.operation, sdkSearchGuidance(searched) + '\n' + message + '\n' + configureHelp);
           return;
         }
         case 'SAVED': {

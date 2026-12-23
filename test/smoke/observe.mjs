@@ -63,6 +63,10 @@ function markerRows(value) {
       && (!fixture.leaf || row.leaf) && row.text === fixture.text)]));
 }
 
+// The pinned workbench qualifies each rendered step with its extension and walkthrough.
+export const guideExpression = `[...document.querySelectorAll('button[data-step-id="simplysmirkysoftware.loka-preview#getStarted#checkSdk"]')]
+  .some(step => step.checkVisibility({visibilityProperty: true, opacityProperty: true}))`;
+
 /** Cost: T2 image poll once per snapshot, inspect only the bounded DOM observation. */
 export function imagePreviewMatches(body) {
   return body?.rows?.some(p => p.tag === 'img' && p.blob && p.visible && p.painted

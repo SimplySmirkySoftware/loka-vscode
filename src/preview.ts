@@ -32,7 +32,7 @@ export type PreviewPorts<T> = Readonly<{
   identity(): string;
   clock: {after(ms: number, callback: () => void): T; cancel(timer: T): void};
   output(message: string): void;
-  status(message: string): void;
+  status(message: string, phase?: Phase<T>['kind']): void;
   error(message: string): void;
   /** Nonthrowing asynchronous fault sink. Cost: once per failed drain. */
   fault(error: unknown): void;
@@ -105,7 +105,7 @@ class Preview<T> {
       this.ports.status(phase.kind === 'MESSAGE' ? phase.text
         : phase.kind === 'FAILED' ? phase.reason
         : phase.kind === 'RUNNING' ? (phase.status === 1 ? 'Windowless' : 'Running')
-        : phase.kind === 'LOADING' ? 'Waiting for startup response' : phase.kind);
+        : phase.kind === 'LOADING' ? 'Waiting for startup response' : phase.kind, phase.kind);
     };
     /** Cost: INITIAL_INSTALL or reload completion once; two files and one capability install. */
     const replace = (display?: FilePreview): 'installed' | 'closed' => {

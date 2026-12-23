@@ -38,6 +38,7 @@ export function fakeHost(memento: 'explicit' | 'eager' = 'explicit', preferences
     return strict({dispose() { ++row.attempts; row.active = false; hooks.release(label); }});
   };
   const commands = new Map<string, () => void | Promise<void>>();
+  const dispatched: unknown[][] = [];
   const statuses: string[] = [], output: string[] = [];
   const panels: FakePanel[] = [], tasks: unknown[] = [];
   const processListeners: ((e: {execution: object; exitCode?: number}) => void)[] = [];
@@ -110,7 +111,9 @@ export function fakeHost(memento: 'explicit' | 'eager' = 'explicit', preferences
         const p = new FakePanel(options, subscription, hooks); panels.push(p); return p.native;
       },
     }),
-    commands: strict({registerCommand(name: string, callback: () => void | Promise<void>) {
+    commands: strict({async executeCommand(name: string, ...args: unknown[]) {
+      dispatched.push([name, ...args]);
+    }, registerCommand(name: string, callback: () => void | Promise<void>) {
       assert.equal(commands.has(name), false); commands.set(name, callback); return subscription(name);
     }}),
     ShellExecution: class { command: string; options: unknown;
@@ -149,7 +152,7 @@ export function fakeHost(memento: 'explicit' | 'eager' = 'explicit', preferences
     },
   })}) as unknown as vscode.ExtensionContext;
   return {api: api as unknown as typeof vscode, context, root, folder, hooks, subscriptions, panels, tasks, commands,
-    catalogReads,
+    catalogReads, dispatched,
     isFile(file: string, executable: boolean) { return file.startsWith(root + sep) && usableLauncher(file, executable); },
     readText(file: string) {
       catalogReads.push(file);

@@ -11,7 +11,7 @@ import {currentSkin} from './skin.ts';
 import {legacySkinNames} from './skins.ts';
 import type {FilePreview, FileStart, Operation, PreviewOffer, SaveScope} from './build.ts';
 import {createSelection} from './selection.ts';
-import {findSdk, usableLauncher} from './sdk.ts';
+import {findSdk, sdkMissing, sdkSearchGuidance, usableLauncher} from './sdk.ts';
 import {toolFound} from './configureTool.ts';
 import {createBuild} from './build.ts';
 
@@ -92,7 +92,7 @@ export function createPanelAdapter(api: typeof vscode, panel: vscode.WebviewPane
 }
 
 /** Activation owns Selection, Build, the optional Preview and its UI subscriptions.
- * Cost: activation once; fixed twelve subscriptions, no task or workspace scans. */
+ * Cost: activation once; fixed fourteen subscriptions, no task or workspace scans. */
 export function wire(api: typeof vscode, context: vscode.ExtensionContext,
   readText = (file: string) => readFileSync(file, 'utf8'), isFile = usableLauncher): vscode.Disposable {
   let current: Slot | undefined;
@@ -117,6 +117,13 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext,
   const report = (message: string, operation?: Operation): void => {
     reportedOperation = operation;
     status.text = 'Loka: ' + message;
+  };
+  /** Cost: one workbench write per fact. Check SDK and Configure execution publish discovery,
+   * catalog publishes decoding, Selection publishes a picker commit, Build reload publishes exit 0,
+   * and Preview status publishes acknowledged startup. No progress state is kept here. */
+  const complete = (fact: 'sdkFound' | 'configured' | 'selected' | 'built' | 'opened'): void => {
+    try { void Promise.resolve(api.commands.executeCommand('setContext', 'loka.preview.' + fact, true)).catch(fault); }
+    catch (error) { fault(error); }
   };
   /** Cost: each skin read/write; one folder-qualified preference key. */
   const skinKey = (folderUri: string): string => 'loka.preview.skin:' + folderUri;
@@ -143,7 +150,9 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext,
   /** Cost: each admitted Select/Build/replacement; one file, linear decoder, no retained descriptor. */
   const catalog = (scope = folder()!.uri) => {
     const directory = buildDirectory(scope);
-    return {directory, value: readCatalog(resolve(directory, 'loka-web-apps.json'), readText)};
+    const value = readCatalog(resolve(directory, 'loka-web-apps.json'), readText);
+    if (value.kind === 'catalog') complete('configured');
+    return {directory, value};
   };
   /** Cost: each admitted Build/replacement; one selection and one skin read, a skin-name scan and catalog scan. */
   const prepare = (display?: FilePreview) => {
@@ -160,8 +169,10 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext,
   const selection = createSelection({storage: context.workspaceState, fault,
     /** Cost: one committed selection borrows the current panel or opens one captured file. */
     committed(origin) {
-      if (origin.kind === 'PICKER') current?.doors.reload('selection');
-      else open(origin.destination);
+      if (origin.kind === 'PICKER') {
+        complete('selected');
+        current?.doors.reload('selection');
+      } else open(origin.destination);
     },
     /** Cost: one failed save or display attempts one window notification. */
     failed(origin, error) {
@@ -170,13 +181,28 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext,
       catch (error) { fault(error); }
     },
   });
-  /** Cost: once per prepared task; one SDK search in the first folder's setting scope. */
+  /** Cost: once per prepared task or manual check; one SDK search in the first folder's setting scope. */
   const sdkFor = (cwd: string, root = setting('emsdk')) => findSdk(root && resolve(cwd, root), homedir(), process.env, process.platform, isFile);
+  /** Cost: one manual check; read trust and folder, then perform the same scoped search as Configure. */
+  const checkSdk = (): void => {
+    if (!admitted()) { report('Trust the workspace to build'); return; }
+    const workspace = folder();
+    if (!workspace) { report('Open a workspace folder'); return; }
+    const root = setting('emsdk');
+    const sdk = sdkFor(workspace.uri.fsPath, root);
+    if (sdk.kind === 'found') {
+      complete('sdkFound');
+      report('Emscripten SDK found at ' + sdk.root);
+    } else {
+      report(sdkMissing(root));
+      output.appendLine(sdkSearchGuidance(sdk.searched));
+    }
+  };
   /** Cost: one direct or scaffold Configure; capture one command and SDK or return one diagnostic. */
   const configure = (cwd: string, resume?: FileStart): Operation | {message: string} => {
     const root = setting('emsdk');
     const sdk = sdkFor(cwd, root);
-    if (root && sdk.kind === 'absent') return {message: 'Emscripten SDK not found at ' + root + '; check loka.preview.emsdk'};
+    if (root && sdk.kind === 'absent') return {message: sdkMissing(root)};
     return {kind: 'CONFIGURE', origin: 'COMMAND', cwd, sdk, command: setting('configureCommand'), resume};
   };
   /** Cost: one unregistered FILE; check its expected path, then read and scan at most one header. */
@@ -219,10 +245,16 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext,
   };
   const build = createBuild<vscode.TaskExecution>({admitted, fault, saveScope,
     toolFound: (word, cwd, env) => toolFound(word, cwd, process.platform === 'win32', env && {...env, PATHEXT: process.env.PATHEXT}),
-    /** Cost: retain one settled operation identity; one comparison per hint, invalidated by any status write. */
-    report(message, operation, detail) {
-      if (detail && reportedOperation !== operation) return;
-      report(message, detail ? undefined : operation);
+    /** Cost: Configure success reads the current trusted catalog once. A late hint compares one operation. */
+    report(message, cause, detail) {
+      if (cause === 'configured') {
+        report(message);
+        const workspace = folder();
+        if (workspace && admitted()) catalog(workspace.uri);
+        return;
+      }
+      if (detail && reportedOperation !== cause) return;
+      report(message, detail ? undefined : cause);
       if (detail) output.appendLine(detail);
     },
     /** Cost: Build once per idle window; schedule one activation timer, no rows. */
@@ -233,6 +265,7 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext,
     fileAccepted: display => selection.admit(display),
     /** Cost: one successful build; file builds save one preference and open or reveal once. */
     reload(display) {
+      complete('built');
       if (!display) { reload(); return; }
       if (!admitted()) { report('Trust the workspace to preview'); return; }
       return selection.request(display.folderUri, display.app.id, {kind: 'FILE_BUILD', destination: display}).catch(fault);
@@ -266,7 +299,10 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext,
     execute(operation) {
       const {sdk, cwd} = operation;
       const options = sdk.kind === 'found' ? {cwd, env: sdk.env} : {cwd};
-      if (operation.kind === 'CONFIGURE' && sdk.kind === 'found') output.appendLine('Using Emscripten SDK at ' + sdk.root);
+      if (operation.kind === 'CONFIGURE' && sdk.kind === 'found') {
+        complete('sdkFound');
+        output.appendLine('Using Emscripten SDK at ' + sdk.root);
+      }
       const task = new api.Task({type: 'loka'}, folder()!,
         operation.kind === 'CONFIGURE' ? 'Configure' : 'Build', 'Loka',
         operation.kind === 'CONFIGURE'
@@ -332,7 +368,11 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext,
       admitted, folder: () => folder()?.uri.fsPath, prepare, resolve, directory: dirname, existsSync,
       asWebviewUri: file => adapter.asWebviewUri(file), cspSource: adapter.cspSource,
       identity: randomUUID, clock: {after: (ms, callback) => setTimeout(callback, ms), cancel: clearTimeout},
-      output: message => output.appendLine(message), status: report,
+      output: message => output.appendLine(message),
+      status(message, phase) {
+        report(message);
+        if (phase === 'RUNNING') complete('opened');
+      },
       error: message => { void Promise.resolve(api.window.showErrorMessage(message)).catch(fault); }, fault,
     }, doors => adapter.connect(doors), display);
   }
@@ -368,6 +408,10 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext,
     api.commands.registerCommand('loka.preview.selectExample', select),
     api.commands.registerCommand('loka.preview.selectSkin', selectSkin),
     api.commands.registerCommand('loka.preview.thisFile', thisFile),
+    api.commands.registerCommand('loka.preview.checkSdk', checkSdk),
+    // Cost: one guide invocation dispatches one native editor command.
+    api.commands.registerCommand('loka.preview.guide', () => api.commands.executeCommand(
+      'workbench.action.openWalkthrough', 'simplysmirkysoftware.loka-preview#getStarted')),
   ];
   /** Cost: activation shutdown once; unregister saves, dispose the owners and release the remaining subscriptions. */
   return new api.Disposable(() => {

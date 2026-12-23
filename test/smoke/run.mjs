@@ -9,14 +9,14 @@ import {fileURLToPath} from 'node:url';
 
 import flow from './flow.cjs';
 import {runWorkspaceCells} from './workspace.mjs';
-import {editorExpression, pickerExpression, pickerMatches, imagePreviewMatches, readWebview, webviewMatches, webviewDiagnostic, observe} from './observe.mjs';
+import {guideExpression, editorExpression, pickerExpression, pickerMatches, imagePreviewMatches, readWebview, webviewMatches, webviewDiagnostic, observe} from './observe.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const extension = resolve(here, '../..');
 export const statuses = Object.freeze({R: 'Loka: Trust the workspace to preview',
   T3: 'Loka: Web catalog missing; run Configure', T2: 'Loka: Running', F: 'Loka: Running'});
-const cells = {F: 'F1 F2 F3 F4 F5 F6 F7 F8 F9 F10', R: 'R1 R3 R2 R4 R5', T3: 'T1 K3 K2 K4 K1 K5 T3', T2: "T1' T2"};
-const allCells = "R1 R2 R3 R4 R5 T1 K3 K2 K4 K1 K5 T3 T1' T2 F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 W WR";
+const cells = {F: 'F1 F2 F3 F4 F5 F6 F7 F8 F9 F10', R: 'R1 R3 R2 R4 R5', T3: 'T1 K3 K2 K4 K1 K5 G T3', T2: "T1' T2"};
+const allCells = "R1 R2 R3 R4 R5 T1 K3 K2 K4 K1 K5 G T3 T1' T2 F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 W WR";
 const manifest = JSON.parse(await readFile(join(extension, 'package.json'), 'utf8'));
 const commands = manifest.contributes.commands.map(item => item.command);
 export const pin = JSON.parse(await readFile(join(here, 'vscode-pin.json'), 'utf8'));
@@ -27,7 +27,7 @@ export function judge(cell, result, status, exit, {trusted = cell.kind !== 'R', 
   if (!result || typeof result !== 'object' || Array.isArray(result)) return ['Missing or malformed step facts'];
   if (Object.hasOwn(result, 'error')) errors.push('Suite error: ' + result.error);
   if (result.active !== true || !Array.isArray(result.commands)
-      || commands.length !== 7 || commands.some(id => !result.commands.includes(id))) errors.push('R1 activation/commands');
+      || commands.length !== 9 || commands.some(id => !result.commands.includes(id))) errors.push('R1 activation/commands');
   if (result.trustEnabled !== true || result.initialTrusted !== false) errors.push('Initial Workspace Trust');
   if (result.finalTrusted !== trusted || result.trustGranted !== trusted) errors.push('Trust outcome');
   if (!Array.isArray(result.folders) || result.folders.length !== 1 || result.folders[0] !== cell.workspace) errors.push('Workspace folder');
@@ -311,7 +311,7 @@ function cdpConnection(owner, target) {
 /** One table owns order and next-step budgets. Facts remain suite-owned. */
 export const steps = Object.freeze({
   T3: [['T1', 'ready'], ['T1', 'trusted'], ['K3', 'observed'], ['K2', 'observed', 45000],
-    ['K4', 'observed', 45000], ['K1', 'observed', 45000], ['K5', 'observed', 45000], ['T3', 'observed']],
+    ['K4', 'observed', 45000], ['K1', 'observed', 45000], ['K5', 'observed', 45000], ['G', 'observed'], ['T3', 'observed']],
   R: [['R1', 'observed'], ['R3', 'observed'], ['R2', 'observed'], ['R4', 'observed'],
     ['R5', 'toast'], ['R5', 'cleared']],
   T2: [["T1'", 'ready'], ["T1'", 'trusted'], ['T2', 'observed']]
@@ -454,6 +454,10 @@ export async function handshake(owner, cell, files, connect = connectCDP) {
         throw new Error('Unexpected task start');
       const observationDeadline = Date.now() + 10000;
       if (!cdp) cdp = await connect(owner, owner.cellDirectory, observationDeadline);
+      if (name === 'G') await owner.wait(async () => {
+        await errorCheck();
+        return cdp.evaluate(guideExpression);
+      }, observationDeadline, 'G walkthrough step');
       if (phase === 'ready') await owner.wait(() => cdp.evaluate(trustExpression), observationDeadline, 'Trust button');
       if (name === 'F8' || name === 'F9') {
         if (phase === 'entry') await observeFlow(owner, cell, cdp, name, phase, facts, apps, observationDeadline, undefined, errorCheck);
