@@ -1,5 +1,11 @@
 # Loka Preview design
 
+## Packaging and release
+
+The `files` allowlist in `package.json` selects the payload for both vsce and development placement. It includes the manifest, README, MIT licence, compiled entry point and runtime modules, and walkthrough Markdown. Placement stores the runtime in an immutable generation and rewrites manifest paths. The VSIX keeps the original runtime paths. The package test verifies the archive and compares its file list with a placed generation.
+
+To cut a release, bump `version` in `package.json`, sync the lockfile, merge, then publish a GitHub Release tagged `v<version>`. The release workflow checks the exact tag, builds and tests that revision, and attaches its versioned VSIX. An existing asset of the same name causes the upload to fail.
+
 ## VS Code shell
 
 The extension owns the Chromium cells for the production document’s startup,
@@ -50,11 +56,10 @@ under **Workspace Recommendations** and choose **Install Workspace Extension**,
 then run **Loka: Open Preview**. The trust modal belongs to VS Code. Placement
 alone does not install the extension. To update, run `npm run place -- "$workspace"` and reopen
 the window; no reinstall is needed. Updating through Reload Window in a running
-window has not been runtime-verified. Source maps in the placed copy do not
-point back to source; use F5 for extension debugging.
+window has not been runtime-verified. Use F5 for extension debugging with source maps.
 
-Placement holds `.place.lock/` during the build, copies the complete
-output into a private stage, validates the rewritten manifest and its reachable
+Placement holds `.place.lock/` during the build, copies the selected runtime
+files into a private stage, validates the rewritten manifest and its reachable
 relative requires, then publishes an immutable `gen-*` directory. A single
 manifest rename commits the new `main`. Placement never deletes published
 generations: even an older manifest already read by an open window remains

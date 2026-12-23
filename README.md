@@ -2,22 +2,9 @@
 
 Loka Preview builds and runs a Loka Web app or component in a VS Code webview. Open the app folder or a Loka checkout as the first workspace folder. The extension reads the generated `loka-web-apps.json` catalog from that workspace’s Web build.
 
-## Install into a workspace
+## Install
 
-Clone this extension and run these commands from its root with Node and npm on your path. CI uses Node 24.19.0. Supply the absolute path to your existing app folder or framework checkout.
-
-```sh
-npm ci
-node scripts/place.cjs /absolute/Workspace
-```
-
-Open that workspace in VS Code. In **Extensions → Workspace Recommendations**, find **Loka Preview** and choose **Install Workspace Extension**. Review the workspace trust prompt before granting trust. Configure runs a workspace shell command, Build runs CMake, and Preview loads workspace JavaScript and Wasm.
-
-Placement writes `.vscode/extensions/loka-preview` in the destination workspace. To update, pull the extension changes, run `npm ci`, run the same placement command and reopen the workspace window. Each generation carries its own licence and remains usable by open windows. To reclaim older generations, close every window for that workspace, then run:
-
-```sh
-npm run place:clean -- /absolute/Workspace
-```
+Download `loka-preview-<version>.vsix` from the [GitHub Releases page](https://github.com/SimplySmirkySoftware/loka-vscode/releases). In VS Code, run **Extensions: Install from VSIX…** from the Command Palette and choose the downloaded file. Open your Loka workspace and review the workspace trust prompt. On first open in a trusted workspace without a preview catalog, choose **Set up** in the **Set up the Loka preview?** notification. No account is needed.
 
 ## Getting started
 
@@ -61,7 +48,26 @@ If automatic discovery finds nothing, tasks inherit VS Code’s environment. Whe
 
 Alternatively, quit VS Code completely, activate the SDK environment in a shell (`source "<emsdk>/emsdk_env.sh"` on Linux/macOS or `emsdk_env.bat` in Windows Command Prompt), then start VS Code from that shell.
 
-## Develop and test
+## Development
+
+### Place into a workspace
+
+Clone this extension and run these commands from its root with Node and npm on your path. CI uses Node 24.19.0. Supply the absolute path to your existing app folder or framework checkout.
+
+```sh
+npm ci
+node scripts/place.cjs /absolute/Workspace
+```
+
+Open that workspace in VS Code. In **Extensions → Workspace Recommendations**, find **Loka Preview** and choose **Install Workspace Extension**. Review the workspace trust prompt before granting trust. Configure runs a workspace shell command, Build runs CMake, and Preview loads workspace JavaScript and Wasm.
+
+Placement writes `.vscode/extensions/loka-preview` in the destination workspace. To update, pull the extension changes, run `npm ci`, run the same placement command and reopen the workspace window. Each generation carries its own licence and remains usable by open windows. To reclaim older generations, close every window for that workspace, then run:
+
+```sh
+npm run place:clean -- /absolute/Workspace
+```
+
+### Build and test
 
 After `npm ci`, run the source suite with **`npm test`** from the root. These checks run independently of the framework:
 
@@ -88,6 +94,7 @@ LOKA_REQUIRE_EMSDK=1 bash "$LOKA_DIR/tests/scripts/WebOutsideAppTest.sh"
 python3 -m unittest discover -s test/smoke -p '*_test.py'
 LOKA_REQUIRE_VSCODE_FLOW=1 LOKA_REQUIRE_SMOKE_PROCESS_TESTS=1 node --test test/smoke/*.test.mjs
 CHROMIUM=/absolute/path/to/chrome LOKA_REQUIRE_CHROMIUM=1 LOKA_REQUIRE_SHELL_BROWSER=1 node test/browser/run.mjs
+npm run package
 LOKA_VSCODE=/absolute/path/to/VSCode-linux-x64/code LOKA_REQUIRE_VSCODE_RUNTIME=1 LOKA_REQUIRE_VSCODE_FLOW=1 bash scripts/test/VscodeLokaSmokeTest.sh
 ```
 

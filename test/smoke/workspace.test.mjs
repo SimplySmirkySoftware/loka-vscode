@@ -31,6 +31,15 @@ test('workspace assertions discriminate activation, exact placement, trust and a
   checkWorkspaceFacts({...facts, trusted: false, defined: false, active: false, extensionPath: null}, workspace,
     {trusted: false, defined: false});
 });
+test('V requires the active extension in the private CLI installation', () => {
+  const workspace = '/V/ws', installedPath = '/V/ext/simplysmirkysoftware.loka-preview-0.0.1';
+  const expected = {trusted: true, defined: true, active: true, installedPath};
+  const facts = {trusted: true, defined: true, active: true, folders: [workspace], extensionPath: installedPath};
+  checkWorkspaceFacts(facts, workspace, expected);
+  for (const change of [{active: false}, {extensionPath: workspace + '/.vscode/extensions/loka-preview'}]) {
+    assert.throws(() => checkWorkspaceFacts({...facts, ...change}, workspace, expected));
+  }
+});
 test('recommendation row must belong to the Workspace Recommendations pane', () => {
   const action = {innerText: 'Install Workspace Extension', classList: {contains: () => false}};
   const row = {textContent: 'Loka Preview', querySelectorAll: () => [action]};
