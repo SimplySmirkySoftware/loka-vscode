@@ -24,6 +24,10 @@
   "extensionKind": [
     "workspace"
   ],
+  "activationEvents": [
+    "workspaceContains:cmake/LokaWebApp.cmake",
+    "workspaceContains:CMakeLists.txt"
+  ],
   "contributes": {
     "commands": [
       {
@@ -59,6 +63,11 @@
       {
         "command": "loka.preview.selectSkin",
         "title": "Select Skin",
+        "category": "Loka"
+      },
+      {
+        "command": "loka.preview.setUp",
+        "title": "Set Up Preview",
         "category": "Loka"
       },
       {

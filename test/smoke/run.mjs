@@ -14,9 +14,9 @@ import {guideExpression, editorExpression, pickerExpression, pickerMatches, imag
 const here = dirname(fileURLToPath(import.meta.url));
 export const extension = resolve(here, '../..');
 export const statuses = Object.freeze({R: 'Loka: Trust the workspace to preview',
-  T3: 'Loka: Web catalog missing; run Configure', T2: 'Loka: Running', F: 'Loka: Running'});
-const cells = {F: 'F1 F2 F3 F4 F5 F6 F7 F8 F9 F10', R: 'R1 R3 R2 R4 R5', T3: 'T1 K3 K2 K4 K1 K5 G T3', T2: "T1' T2"};
-const allCells = "R1 R2 R3 R4 R5 T1 K3 K2 K4 K1 K5 G T3 T1' T2 F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 W WR";
+  T3: 'Loka: Web catalog missing; run Configure', T2: 'Loka: Running', F: 'Loka: Running', S2: 'Loka: Running'});
+const cells = {S2: 'S2', F: 'S F1 F2 F3 F4 F5 F6 F7 F8 F9 F10', R: 'R1 R3 R2 R4 R5', T3: 'T1 K3 K2 K4 K1 K5 G T3', T2: "T1' T2"};
+const allCells = "R1 R2 R3 R4 R5 T1 K3 K2 K4 K1 K5 G T3 T1' T2 S F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 S2 W WR";
 const manifest = JSON.parse(await readFile(join(extension, 'package.json'), 'utf8'));
 const commands = manifest.contributes.commands.map(item => item.command);
 export const pin = JSON.parse(await readFile(join(here, 'vscode-pin.json'), 'utf8'));
@@ -26,8 +26,8 @@ export function judge(cell, result, status, exit, {trusted = cell.kind !== 'R', 
   const errors = [];
   if (!result || typeof result !== 'object' || Array.isArray(result)) return ['Missing or malformed step facts'];
   if (Object.hasOwn(result, 'error')) errors.push('Suite error: ' + result.error);
-  if (result.active !== true || !Array.isArray(result.commands)
-      || commands.length !== 9 || commands.some(id => !result.commands.includes(id))) errors.push('R1 activation/commands');
+  if (cell.kind !== 'S2' && (result.active !== true || !Array.isArray(result.commands)
+      || commands.length !== 10 || commands.some(id => !result.commands.includes(id)))) errors.push('R1 activation/commands');
   if (result.trustEnabled !== true || result.initialTrusted !== false) errors.push('Initial Workspace Trust');
   if (result.finalTrusted !== trusted || result.trustGranted !== trusted) errors.push('Trust outcome');
   if (!Array.isArray(result.folders) || result.folders.length !== 1 || result.folders[0] !== cell.workspace) errors.push('Workspace folder');
@@ -59,7 +59,7 @@ export function prerequisiteDecision(facts, env = {}) {
   const flowRequired = env.LOKA_REQUIRE_VSCODE_FLOW === '1';
   return {code: flowMissing.length && flowRequired ? 1 : 0, flow: !flowMissing.length,
     lines: [...(env.LOKA_WEB_BUILD ? [] : ["[skip] T1' T2: LOKA_WEB_BUILD not set"]),
-      ...(flowMissing.length ? [`[${flowRequired ? 'fail' : 'skip'}] ${cells.F}: ${flowMissing.map(name => name + ' not found').join(', ')}`] : [])]};
+      ...(flowMissing.length ? [`[${flowRequired ? 'fail' : 'skip'}] ${cells.F} S2: ${flowMissing.map(name => name + ' not found').join(', ')}`] : [])]};
 }
 
 async function optionalRead(path) {
@@ -310,6 +310,7 @@ function cdpConnection(owner, target) {
 
 /** One table owns order and next-step budgets. Facts remain suite-owned. */
 export const steps = Object.freeze({
+  S2: [['S2', 'ready'], ['S2', 'trusted'], ['S2', 'click'], ['S2', 'observed', 195000], ['S2', 'selected']],
   T3: [['T1', 'ready'], ['T1', 'trusted'], ['K3', 'observed'], ['K2', 'observed', 45000],
     ['K4', 'observed', 45000], ['K1', 'observed', 45000], ['K5', 'observed', 45000], ['G', 'observed'], ['T3', 'observed']],
   R: [['R1', 'observed'], ['R3', 'observed'], ['R2', 'observed'], ['R4', 'observed'],
@@ -320,6 +321,17 @@ export const stepStatuses = Object.freeze({R3: 'Loka: Trust the workspace to bui
   R2: statuses.R, R4: 'Loka: Trust the workspace to build', K3: statuses.T3,
   K2: 'Loka: Configure failed: 3', K4: "Loka: Configure failed: 127; emcmake not found on VS Code's PATH",
   K1: 'Loka: Configured', K5: 'Loka: Configured', T3: statuses.T3, T2: statuses.T2});
+/** Cost: S samples the visible toast and both native actions in the fresh trusted F workspace. */
+export const setupToastExpression = `[...document.querySelectorAll('.notifications-toasts .notification-list-item')].some(row =>
+  row.getBoundingClientRect().height > 0 && row.querySelector('.notification-list-item-message')?.textContent.trim() === 'Set up the Loka preview?' &&
+  ['Set up', 'Open the guide'].every(label => [...row.querySelectorAll('.monaco-button')].some(button => button.textContent.trim() === label)))`;
+export const clickSetupExpression = `[...document.querySelectorAll('.notifications-toasts .notification-list-item')].some(row => {
+  if (row.querySelector('.notification-list-item-message')?.textContent.trim() !== 'Set up the Loka preview?') return false;
+  const button = [...row.querySelectorAll('.monaco-button')].find(item => item.textContent.trim() === 'Set up' && item.getBoundingClientRect().height > 0);
+  if (!button) return false;
+  button.click();
+  return true;
+})`;
 export const refusalText = 'Trust the workspace to select an example';
 // The page only reports what it shows; the comparison with refusalText happens in the launcher, so no value is spliced into evaluated code.
 export const toastExpression = `(() => ({text: [...document.querySelectorAll('.notifications-toasts .notification-list-item')].map(e => e.textContent).join('\\n'), picker: !!document.querySelector('.quick-input-widget')}))()`;
@@ -338,6 +350,11 @@ export async function observeFlow(owner, cell, cdp, name, phase, facts, apps, de
     }
     await observe(owner, read, value => pickerMatches(value, expected), expected, deadline, 'picker');
   };
+  if (name === 'S') {
+    await observe(owner, () => checked(() => cdp.evaluate(setupToastExpression)), visible => visible === true,
+      'first-open notification and both actions', deadline, 'S notification');
+    return apps;
+  }
   if (phase === 'entry') {
     if (facts.executions !== 0) throw new Error('Expected no running tasks; last read ' + facts.executions);
     await picker({closed: true});
@@ -424,7 +441,7 @@ export async function handshake(owner, cell, files, connect = connectCDP) {
   let cdp;
   let context = cell.kind + '/startup';
   const plan = cell.kind === 'F' ? flow.plan(cell.skins) : steps[cell.kind];
-  let apps, beforeSave;
+  let apps, beforeSave, setupVersion;
   const errorCheck = async () => {
     const error = await files.read('error.json');
     if (error !== undefined) throw new Error('Suite error: ' + error);
@@ -459,6 +476,29 @@ export async function handshake(owner, cell, files, connect = connectCDP) {
         return cdp.evaluate(guideExpression);
       }, observationDeadline, 'G walkthrough step');
       if (phase === 'ready') await owner.wait(() => cdp.evaluate(trustExpression), observationDeadline, 'Trust button');
+      if (name === 'S2' && phase === 'click') {
+        if (await optionalRead(join(cell.buildDirectory, 'loka-web-apps.json')) !== undefined)
+          throw new Error('Expected fresh setup workspace without a catalog');
+        await owner.wait(async () => {
+          await errorCheck();
+          return cdp.evaluate(clickSetupExpression);
+        }, observationDeadline, 'Set up button');
+      }
+      if (name === 'S2' && (phase === 'observed' || phase === 'selected')) {
+        if (phase === 'observed') apps = flow.fixture(JSON.parse(await readFile(join(cell.buildDirectory, 'loka-web-apps.json'), 'utf8')));
+        if (facts.tabs.filter(label => label === 'Loka Preview').length !== 1) throw new Error('Expected one setup preview');
+        const expected = {id: apps[0].id, kind: 'module', status: 'Loka: Running',
+          offset: cell.skins.find(skin => skin.name === 'web').spacing[2]};
+        let version;
+        await observe(owner, async () => {
+          await errorCheck();
+          return {status: await cdp.evaluate(statusExpression), body: await cdp.webview()};
+        }, value => {
+          version = value.body?.version;
+          return version && version !== setupVersion && webviewMatches(value.body, value.status, expected);
+        }, expected, observationDeadline, 'setup preview', webviewDiagnostic);
+        setupVersion = version;
+      }
       if (name === 'F8' || name === 'F9') {
         if (phase === 'entry') await observeFlow(owner, cell, cdp, name, phase, facts, apps, observationDeadline, undefined, errorCheck);
         const version = await observeSave(owner, cell, cdp, name, phase, facts, apps, observationDeadline, beforeSave);
@@ -511,6 +551,9 @@ export async function handshake(owner, cell, files, connect = connectCDP) {
     await owner.limit(errorCheck(), 1000, 'Final suite error read');
     owner.abort.signal.throwIfAborted();
     if (exit.code !== 0 || exit.signal) throw new Error('Exit: ' + JSON.stringify(exit));
+    if (cell.kind === 'S2') {
+      console.log('S2: Configure exit 0, selected ' + apps[0].id + ', Build exit 0, preview Running');
+    }
   } catch (error) {
     if (cell.kind === 'F') {
       const failed = context === 'F/exit' ? 10 : Number(context.match(/^F(\d+)/)?.[1] || 0);
@@ -532,22 +575,28 @@ async function moduleEvidence(build) {
   return app.id;
 }
 
-/** Cost: main once; at most four launches, each only after its predecessor succeeds. */
+/** Cost: main once; at most five launches, each only after its predecessor succeeds. */
 export async function launchCells(runtime, launch, report = console.log, flowEnabled = false) {
   try { await launch('T3'); }
   catch (error) {
     report('[not run] R1 R3 R2 R4 R5: control K1 not established by a successful T3 launch');
-    if (flowEnabled) report('[not run] ' + cells.F + ': an earlier launch failed');
+    if (flowEnabled) report('[not run] ' + cells.F + ' S2: an earlier launch failed');
     throw error;
   }
   try {
     await launch('R');
     if (runtime) await launch('T2');
   } catch (error) {
-    if (flowEnabled) report('[not run] ' + cells.F + ': an earlier launch failed');
+    if (flowEnabled) report('[not run] ' + cells.F + ' S2: an earlier launch failed');
     throw error;
   }
-  if (flowEnabled) await launch('F');
+  if (flowEnabled) {
+    try { await launch('F'); }
+    catch (error) { report('[not run] S2: the F launch failed'); throw error; }
+    const start = Date.now();
+    await launch('S2');
+    report('S2 wall time: ' + ((Date.now() - start) / 1000).toFixed(1) + ' s');
+  }
 }
 
 function shellQuote(value) { return "'" + value.replaceAll("'", "'\\''") + "'"; }
@@ -595,14 +644,15 @@ export async function main(env = process.env) {
         const moduleId = kind === 'T2' ? await moduleEvidence(env.LOKA_WEB_BUILD) : undefined;
         const directory = join(owner.directory, kind);
         const workspace = join(directory, 'ws');
-        const buildDirectory = kind === 'T2' ? env.LOKA_WEB_BUILD : join(directory, kind === 'F' ? 'web-build' : 'missing-build');
-        if (kind === 'F') await copyFlowSource(env.LOKA_DIR, workspace);
-        const configureCommand = kind === 'F' ? `emcmake cmake -S ${shellQuote(workspace)} --preset web -B ${shellQuote(buildDirectory)}` : "/bin/sh -c 'exit 3'";
-        const skins = kind === 'F' ? flow.skins(JSON.parse(await readFile(join(env.LOKA_DIR, 'tools/style-vocab.json'), 'utf8'))) : undefined;
+        const sdkFlow = kind === 'F' || kind === 'S2';
+        const buildDirectory = kind === 'T2' ? env.LOKA_WEB_BUILD : join(directory, sdkFlow ? 'web-build' : 'missing-build');
+        if (sdkFlow) await copyFlowSource(env.LOKA_DIR, workspace);
+        const configureCommand = sdkFlow ? `emcmake cmake -S ${shellQuote(workspace)} --preset web -B ${shellQuote(buildDirectory)}` : "/bin/sh -c 'exit 3'";
+        const skins = sdkFlow ? flow.skins(JSON.parse(await readFile(join(env.LOKA_DIR, 'tools/style-vocab.json'), 'utf8'))) : undefined;
         await mkdir(join(workspace, '.vscode'), {recursive: true});
         await mkdir(join(directory, 'user')); await mkdir(join(directory, 'ext'));
         await writeFile(join(workspace, '.vscode/settings.json'), JSON.stringify(workspaceSettings(kind, buildDirectory, configureCommand)));
-        if (skins) await writeFile(join(directory, 'flow.json'), JSON.stringify({webSkins: skins}));
+        if (kind === 'F') await writeFile(join(directory, 'flow.json'), JSON.stringify({webSkins: skins}));
         owner.cellDirectory = directory;
         const args = [`--user-data-dir=${directory}/user`, `--extensions-dir=${directory}/ext`,
           `--extensionDevelopmentPath=${extension}`, `--extensionTestsPath=${here}/suite.cjs`,

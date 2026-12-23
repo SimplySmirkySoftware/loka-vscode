@@ -38,7 +38,7 @@ export type PreviewPorts<T> = Readonly<{
   fault(error: unknown): void;
 }>;
 type Phase<T> = Readonly<
-  {kind: 'MESSAGE'; text: string} | {kind: 'LOADING'}
+  {kind: 'MESSAGE'; text: string} | {kind: 'LOADING'; setup?: FilePreview['setup']}
   | {kind: 'RUNNING'; status: 0 | 1} | {kind: 'FAILED'; reason: string}
   | {kind: 'ENDED'} | {kind: 'DISPOSING'; timer: T; display?: FilePreview} | {kind: 'CLOSED'}>;
 type State<T> = Readonly<{id: string; phase: Phase<T>}>;
@@ -106,6 +106,7 @@ class Preview<T> {
         : phase.kind === 'FAILED' ? phase.reason
         : phase.kind === 'RUNNING' ? (phase.status === 1 ? 'Windowless' : 'Running')
         : phase.kind === 'LOADING' ? 'Waiting for startup response' : phase.kind, phase.kind);
+      if (phase.kind === 'FAILED' && previous.kind === 'LOADING') previous.setup?.guide();
     };
     /** Cost: INITIAL_INSTALL or reload completion once; two files and one capability install. */
     const replace = (display?: FilePreview): 'installed' | 'closed' => {
@@ -143,8 +144,23 @@ class Preview<T> {
         return 'closed';
       }
       enter({id, phase: input.kind === 'message'
-        ? {kind: 'MESSAGE', text: input.text} : {kind: 'LOADING'}});
+        ? {kind: 'MESSAGE', text: input.text} : {kind: 'LOADING', setup: display?.setup}});
+      if (input.kind === 'message') display?.setup?.guide();
       return 'installed';
+    };
+
+    /** Cost: one acknowledged or timed-out replacement; report a setup failure before fault cleanup. */
+    const finishDisposal = (display?: FilePreview): 'installed' | 'closed' => {
+      try { return replace(display); }
+      catch (error) {
+        if (display?.setup) {
+          const reason = 'Open failed: ' + String(error);
+          this.ports.error(reason);
+          this.ports.status(reason);
+          display.setup.guide();
+        }
+        throw error;
+      }
     };
 
     switch (event.kind) {
@@ -154,7 +170,7 @@ class Preview<T> {
         if (this.state.phase.kind !== 'DISPOSING' || this.state.id !== event.id) return;
         const reason = 'Previous document did not acknowledge completion or absence within 2 s; replacing';
         this.ports.output(reason);
-        if (replace(this.state.phase.display) === 'closed') return;
+        if (finishDisposal(this.state.phase.display) === 'closed') return;
         this.ports.status(reason);
         return;
       }
@@ -196,7 +212,7 @@ class Preview<T> {
         const {id, phase} = this.state;
         if (phase.kind === 'DISPOSING' && (m.type === 'completed' || m.type === 'absent')) {
           this.ports.output('Previous document: ' + m.type);
-          replace(phase.display);
+          finishDisposal(phase.display);
           return;
         }
         if (phase.kind === 'LOADING' && m.type === 'started') {

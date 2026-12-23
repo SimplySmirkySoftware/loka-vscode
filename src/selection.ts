@@ -1,8 +1,9 @@
-import type {FilePreview} from './build.ts';
+import type {FilePreview, SetUp} from './build.ts';
 import {createMailbox} from './mailbox.ts';
 
-type Origin = Readonly<{kind: 'PICKER'} | {kind: 'FILE_BUILD'; destination: FilePreview}>;
-type Request = Readonly<{folderKey: string; id: string; origin: Origin; done(): void}>;
+type Origin = Readonly<{kind: 'PICKER'} | SetUp | {kind: 'FILE_BUILD'; destination: FilePreview}>;
+type Outcome = Readonly<{id: string} | {error: unknown}>;
+type Request = Readonly<{folderKey: string; id: string; origin: Origin; done(outcome?: Outcome): void}>;
 type Pending = Request & Readonly<{fileAtPost?: WeakRef<FilePreview>}>;
 type Event = Readonly<{kind: 'LOAD'; key: string; id?: string} | {kind: 'ADMIT'; file: FilePreview}
   | {kind: 'REQUEST'; request: Request} | {kind: 'COMMITTED'}
@@ -12,7 +13,7 @@ type Event = Readonly<{kind: 'LOAD'; key: string; id?: string} | {kind: 'ADMIT';
 type Ports = Readonly<{
   storage: {get<T>(key: string): T | undefined; update(key: string, value: string | undefined): PromiseLike<void>};
   committed(origin: Origin): void;
-  failed(origin: Origin, error: unknown): void;
+  failed(origin: Exclude<Origin, SetUp>, error: unknown): void;
   fault(error: unknown): void;
 }>;
 
@@ -37,9 +38,9 @@ export function createSelection(ports: Ports) {
     }
     /** Cost: each admitted file command posts one destination identity, without retaining its catalog row. */
     admit(file: FilePreview): void { this.mailbox.post({kind: 'ADMIT', file}); }
-    /** Cost: picker or successful file build once; seed one folder and enqueue one command completion. */
-    request(folderKey: string, id: string, origin: Origin): Promise<void> {
-      if (!this.pending) return Promise.resolve();
+    /** Cost: picker, setup or successful file build once; seed one folder and enqueue one command completion. */
+    request(folderKey: string, id: string, origin: Origin): Promise<Outcome | undefined> {
+      if (!this.pending) return Promise.resolve(undefined);
       return new Promise(done => {
         this.read(folderKey);
         this.mailbox.post({kind: 'REQUEST', request: {folderKey, id, origin, done}});
@@ -86,18 +87,22 @@ export function createSelection(ports: Ports) {
         case 'COMMITTED': case 'REJECTED': {
           const request = queue[0];
           const {origin} = request;
+          let outcome: Outcome = {id: request.id};
           try {
             if (event.kind === 'REJECTED') {
               this.repair(event.key, event.previous);
-              ports.failed(origin, event.error);
+              outcome = {error: event.error};
+              if (origin.kind !== 'SET_UP') ports.failed(origin, event.error);
             } else {
               this.committed.set(request.folderKey, request.id);
               if (origin.kind === 'PICKER' && this.latestFile === request.fileAtPost) this.latestFile = undefined;
-              if (origin.kind === 'PICKER' || this.latestFile?.deref() === origin.destination)
+              if (origin.kind !== 'FILE_BUILD' || this.latestFile?.deref() === origin.destination)
                 ports.committed(origin);
             }
-          } catch (error) { ports.failed(origin, error); }
-          finally { request.done(); }
+          } catch (error) {
+            outcome = {error};
+            if (origin.kind !== 'SET_UP') ports.failed(origin, error);
+          } finally { request.done(outcome); }
           // Admissions and disposal posted by the continuation precede the next write.
           this.mailbox.post({kind: 'NEXT'});
           return;
@@ -111,6 +116,11 @@ export function createSelection(ports: Ports) {
           continue;
         }
         const key = storageKey(folderKey), previous = this.committed.get(folderKey);
+        // Cost: one queued setup reads the preference after all older writes.
+        if (origin.kind === 'SET_UP' && previous) {
+          queue.shift()!.done({id: previous});
+          continue;
+        }
         try {
           const write = ports.storage.update(key, id);
           Promise.resolve(write).then(() => this.settle({kind: 'COMMITTED'}),

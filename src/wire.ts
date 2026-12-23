@@ -9,7 +9,7 @@ import {readCatalog, currentExample, previewForFile} from './catalog.ts';
 import {qualifiedPreviewName} from './scaffold.ts';
 import {currentSkin} from './skin.ts';
 import {legacySkinNames} from './skins.ts';
-import type {FilePreview, FileStart, Operation, PreviewOffer, SaveScope} from './build.ts';
+import type {Decision, FilePreview, FileStart, Resume, Operation, PreviewOffer, SaveScope} from './build.ts';
 import {createSelection} from './selection.ts';
 import {findSdk, sdkMissing, sdkSearchGuidance, usableLauncher} from './sdk.ts';
 import {toolFound} from './configureTool.ts';
@@ -92,7 +92,7 @@ export function createPanelAdapter(api: typeof vscode, panel: vscode.WebviewPane
 }
 
 /** Activation owns Selection, Build, the optional Preview and its UI subscriptions.
- * Cost: activation once; fixed fourteen subscriptions, no task or workspace scans. */
+ * Cost: activation once; fixed command subscriptions and at most one trust listener, no task or workspace scans. */
 export function wire(api: typeof vscode, context: vscode.ExtensionContext,
   readText = (file: string) => readFileSync(file, 'utf8'), isFile = usableLauncher): vscode.Disposable {
   let current: Slot | undefined;
@@ -169,6 +169,7 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext,
   const selection = createSelection({storage: context.workspaceState, fault,
     /** Cost: one committed selection borrows the current panel or opens one captured file. */
     committed(origin) {
+      if (origin.kind === 'SET_UP') { complete('selected'); return; }
       if (origin.kind === 'PICKER') {
         complete('selected');
         current?.doors.reload('selection');
@@ -199,7 +200,7 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext,
     }
   };
   /** Cost: one direct or scaffold Configure; capture one command and SDK or return one diagnostic. */
-  const configure = (cwd: string, resume?: FileStart): Operation | {message: string} => {
+  const configure = (cwd: string, resume?: Resume): Operation | {message: string} => {
     const root = setting('emsdk');
     const sdk = sdkFor(cwd, root);
     if (root && sdk.kind === 'absent') return {message: sdkMissing(root)};
@@ -220,12 +221,13 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext,
     catch { return {message: declined}; }
     if (!name) return {message: declined};
     const content = '#include "WebPreviewEntry.hpp"\n#include "' + header + '"\nLOKA_WEB_PREVIEW(' + name + ')\n';
-    return {declined,
-      async ask() {
-        const label = 'Create ' + expected;
-        return await api.window.showQuickPick([label, 'Cancel'], {placeHolder: 'Create this preview file?'}) === label;
-      },
-      create() {
+    return {async decide() {
+      const label = 'Create ' + expected;
+      try {
+        if (await api.window.showQuickPick([label, 'Cancel'], {placeHolder: 'Create this preview file?'}) !== label)
+          return {message: declined};
+      } catch (error) { fault(error); return {message: declined}; }
+      return () => {
         if (folder()?.uri.toString() !== folderUri) return {message: 'Open a file inside the first workspace folder'};
         try {
           const root = realpathSync(cwd);
@@ -240,8 +242,8 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext,
           return {message: (error as NodeJS.ErrnoException).code === 'EEXIST' ? absent : 'Cannot create preview: ' + String(error)};
         }
         return configure(cwd, {...start, configured: true});
-      },
-    };
+      };
+    }};
   };
   const build = createBuild<vscode.TaskExecution>({admitted, fault, saveScope,
     toolFound: (word, cwd, env) => toolFound(word, cwd, process.platform === 'win32', env && {...env, PATHEXT: process.env.PATHEXT}),
@@ -263,12 +265,18 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext,
       return () => clearTimeout(timer);
     },
     fileAccepted: display => selection.admit(display),
-    /** Cost: one successful build; file builds save one preference and open or reveal once. */
+    /** Cost: one successful build; setup compares one committed identity, file builds save one preference. */
     reload(display) {
       complete('built');
       if (!display) { reload(); return; }
-      if (!admitted()) { report('Trust the workspace to preview'); return; }
-      return selection.request(display.folderUri, display.app.id, {kind: 'FILE_BUILD', destination: display}).catch(fault);
+      if (display.setup && selection.read(display.folderUri) !== display.app.id) return;
+      if (!admitted()) { report('Trust the workspace to preview'); display.setup?.guide(); return; }
+      if (display.setup) {
+        try { open(display); }
+        catch (error) { report('Open failed: ' + String(error)); display.setup.guide(); }
+        return;
+      }
+      return selection.request(display.folderUri, display.app.id, {kind: 'FILE_BUILD', destination: display}).then(() => {}, fault);
     },
     /** Cost: admitted idle start once; one SDK search per prepared task, Build also prepares one row. */
     prepare(start) {
@@ -291,6 +299,28 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext,
       if (!workspace) return {message: 'Open a workspace folder'};
       const cwd = workspace.uri.fsPath;
       if (kind === 'CONFIGURE') return configure(cwd);
+      if (kind === 'SELECTED_SETUP') {
+        const {display} = start;
+        if (workspace.uri.toString() !== display.folderUri) return {message: 'Open a workspace folder'};
+        return {kind: 'BUILD', origin: 'COMMAND', cwd, sdk: sdkFor(cwd),
+          directory: display.directory, target: display.app.target, display};
+      }
+      if (kind === 'SET_UP' || kind === 'CONFIGURED_SETUP') {
+        const folderUri = workspace.uri.toString();
+        if (kind === 'CONFIGURED_SETUP' && start.folderUri !== folderUri) return {message: 'Open a workspace folder'};
+        const setup = kind === 'SET_UP' ? start : start.setup;
+        const {directory, value} = catalog();
+        if (value.kind !== 'catalog') return kind === 'SET_UP'
+          ? configure(cwd, {kind: 'CONFIGURED_SETUP', setup, folderUri}) : value;
+        return {async decide(): Promise<Decision> {
+          const choice = await selection.request(folderUri, value.apps[0].id, setup);
+          if (!choice) return {message: 'Open a workspace folder'};
+          if ('error' in choice) return {message: 'Select Example failed: ' + String(choice.error)};
+          const app = currentExample(value, choice.id);
+          return 'message' in app ? app : {kind: 'SELECTED_SETUP',
+            display: {setup, app, directory, folderUri, skins: value.skins}};
+        }};
+      }
       const prepared = prepare();
       return 'message' in prepared ? prepared : {kind: 'BUILD', origin: kind === 'SAVE' ? 'SAVE' : 'COMMAND',
         cwd, sdk: sdkFor(cwd), directory: prepared.directory, target: prepared.app.target};
@@ -398,6 +428,31 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext,
     const scope = saveScope(doc.uri);
     if (scope) build.saved(scope);
   });
+  /** Cost: one button or failed intent dispatches the existing guide command once. */
+  const guide = () => { void Promise.resolve(api.commands.executeCommand('loka.preview.guide')).catch(fault); };
+  const setUp = () => build.setUp({kind: 'SET_UP', guide});
+  /** Cost: first trusted decision only. One marker probe, at most one top-level source read
+   * and one catalog decode. Comment lines use the same text check. One workspace write at presentation, independent of the answer. */
+  const offerSetup = () => {
+    const workspace = folder();
+    const shown = 'loka.preview.setupShown';
+    if (!admitted() || !workspace || context.workspaceState.get(shown)) return;
+    const cwd = workspace.uri.fsPath;
+    if (!isFile(resolve(cwd, 'cmake/LokaWebApp.cmake'), false)) {
+      try {
+        const source = readText(resolve(cwd, 'CMakeLists.txt'));
+        if (!/\bloka_add_web_app[ \t]*\(/i.test(source) && !source.includes('LokaWebApp.cmake')) return;
+      } catch { return; }
+    }
+    if (catalog(workspace.uri).value.kind === 'catalog') return;
+    const answer = api.window.showInformationMessage('Set up the Loka preview?', 'Set up', 'Open the guide');
+    void Promise.resolve(context.workspaceState.update(shown, true)).catch(fault);
+    void Promise.resolve(answer).then(choice => {
+      if (!subscriptions.length || !admitted() || workspace.uri.toString() !== folder()?.uri.toString()) return;
+      if (choice === 'Set up') setUp();
+      if (choice === 'Open the guide') guide();
+    }).catch(fault);
+  };
   const subscriptions = [output, status,
     api.tasks.onDidEndTaskProcess(event => build.ended(event.execution, event.exitCode)),
     api.tasks.onDidEndTask(event => build.taskEnded(event.execution)),
@@ -409,10 +464,16 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext,
     api.commands.registerCommand('loka.preview.selectSkin', selectSkin),
     api.commands.registerCommand('loka.preview.thisFile', thisFile),
     api.commands.registerCommand('loka.preview.checkSdk', checkSdk),
+    api.commands.registerCommand('loka.preview.setUp', setUp),
     // Cost: one guide invocation dispatches one native editor command.
     api.commands.registerCommand('loka.preview.guide', () => api.commands.executeCommand(
       'workbench.action.openWalkthrough', 'simplysmirkysoftware.loka-preview#getStarted')),
   ];
+  if (admitted()) offerSetup();
+  else {
+    const trust = api.workspace.onDidGrantWorkspaceTrust(() => { trust.dispose(); offerSetup(); });
+    subscriptions.push(trust);
+  }
   /** Cost: activation shutdown once; unregister saves, dispose the owners and release the remaining subscriptions. */
   return new api.Disposable(() => {
     release(saves, fault);
@@ -423,6 +484,6 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext,
       outgoing.adapter.retire();
       try { outgoing.doors.close(); } catch (error) { fault(error); }
     }
-    for (const subscription of subscriptions) release(subscription, fault);
+    for (const subscription of subscriptions.splice(0)) release(subscription, fault);
   });
 }

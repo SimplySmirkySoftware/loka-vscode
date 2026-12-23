@@ -31,7 +31,7 @@ function pickerSteps(cell, prefix, target) {
 /** Cost: one launcher plan; scan skin names twice and allocate its finite step list. */
 function plan(rows) {
   const mac = rows.findIndex(r => r.name === 'macos'), web = rows.findIndex(r => r.name === 'web');
-  return [['F1', 'ready'], ['F1', 'trusted'], ['F1', 'entry'], ['F1', 'observed', 75000],
+  return [['F1', 'ready'], ['F1', 'trusted'], ['S', 'notification'], ['F1', 'entry'], ['F1', 'observed', 75000],
     ['F2', 'entry'], ['F2', 'observed', 135000], ['F3', 'entry'], ['F3', 'observed'],
     ['F4', 'entry'], ...pickerSteps('F4', '', mac), ['F4', 'observed'], ...pickerSteps('F4', 'reopen-', 0),
     ['F5', 'entry'], ...pickerSteps('F5', '', 1), ['F5', 'observed'],

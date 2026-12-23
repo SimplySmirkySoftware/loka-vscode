@@ -127,13 +127,7 @@ class TaskObserver {
   build(folder, directory, target, save) {
     return this.perform(folder, {name: 'Build', args: ['--build', directory, '--target', target]}, save ? undefined : 0, 120000, save);
   }
-  /** Cost: one command; bounded polling over this observer's events since admission. */
-  async perform(folder, expected, exit, budget, trigger) {
-    const from = this.begin();
-    const pending = trigger ? await trigger() : this.life.command(this.vscode, 'loka.preview.' + expected.name.toLowerCase());
-    const rows = () => this.events.slice(from);
-    const start = await this.life.until(() => rows().find(e => e.kind === 'start'), 10000, 'Task start');
-    this.life.check();
+  checkTask(start, folder, expected) {
     const task = start.execution.task;
     const execution = task.execution;
     const shape = expected.name === 'Configure'
@@ -143,6 +137,15 @@ class TaskObserver {
     if (task.name !== expected.name || task.source !== 'Loka' || task.definition.type !== 'loka'
       || task.scope !== folder || !shape || execution.options?.cwd !== folder.uri.fsPath)
       throw new Error('Task identity mismatch: expected ' + JSON.stringify(expected));
+  }
+  /** Cost: one command; bounded polling over this observer's events since admission. */
+  async perform(folder, expected, exit, budget, trigger) {
+    const from = this.begin();
+    const pending = trigger ? await trigger() : this.life.command(this.vscode, 'loka.preview.' + expected.name.toLowerCase());
+    const rows = () => this.events.slice(from);
+    const start = await this.life.until(() => rows().find(e => e.kind === 'start'), 10000, 'Task start');
+    this.life.check();
+    this.checkTask(start, folder, expected);
     const end = await this.life.until(() => rows().find(e => e.kind === 'end' && e.execution === start.execution),
       budget, 'Task end');
     await this.life.pause(500);
@@ -166,14 +169,16 @@ exports.runSuite = async function (vscode, directory, kind, life) {
   const result = {initialTrusted: vscode.workspace.isTrusted, trustGranted: false,
     trustEnabled: vscode.workspace.getConfiguration('security.workspace.trust').get('enabled')};
   life.check();
-  const extension = vscode.extensions.getExtension('simplysmirkysoftware.loka-preview');
-  if (!extension) throw new Error('Extension not found');
-  life.check();
-  await extension.activate();
-  life.check();
-  result.active = extension.isActive;
-  result.commands = await vscode.commands.getCommands(true);
-  life.check();
+  if (kind !== 'S2') {
+    const extension = vscode.extensions.getExtension('simplysmirkysoftware.loka-preview');
+    if (!extension) throw new Error('Extension not found');
+    life.check();
+    await extension.activate();
+    life.check();
+    result.active = extension.isActive;
+    result.commands = await vscode.commands.getCommands(true);
+    life.check();
+  }
   const folder = vscode.workspace.workspaceFolders?.[0];
   result.folders = (vscode.workspace.workspaceFolders || []).map(f => f.uri.fsPath);
   const configuration = () => { life.check(); return vscode.workspace.getConfiguration('loka.preview', folder?.uri); };
@@ -222,11 +227,36 @@ exports.runSuite = async function (vscode, directory, kind, life) {
     await step('R5', 'cleared');
     observer.negative();
   } else {
-    const trustCell = kind === 'F' ? 'F1' : kind === 'T3' ? 'T1' : "T1'";
+    const trustCell = {S2: 'S2', F: 'F1', T3: 'T1', T2: "T1'"}[kind];
     await exports.grantTrust(vscode, published => step(trustCell, 'ready', {}, published), life, () => life.check());
     life.check();
     result.trustGranted = true;
     await step(trustCell, 'trusted');
+    if (kind === 'S2') {
+      const from = observer.begin();
+      await step('S2', 'click');
+      await life.until(() => observer.events.slice(from).filter(event => event.kind === 'end').length >= 2,
+        180000, 'setup Configure and Build');
+      const events = observer.events.slice(from).filter(event => event.kind !== 'process');
+      if (events.map(event => event.kind).join() !== 'start,end,start,end')
+        throw new Error('Expected Configure then Build, got ' + events.map(event => event.kind));
+      const [configure, configured, build, built] = events;
+      const catalogPath = join(result.buildDirectory, 'loka-web-apps.json');
+      const catalog = JSON.parse(await fs.readFile(catalogPath, 'utf8'));
+      const apps = flow.fixture(catalog);
+      observer.checkTask(configure, folder, {name: 'Configure', command: configuration().get('configureCommand')});
+      observer.checkTask(build, folder, {name: 'Build', args: ['--build', result.buildDirectory, '--target', apps[0].target]});
+      if (configured.execution !== configure.execution || configured.exitCode !== 0 ||
+          built.execution !== build.execution || built.exitCode !== 0)
+        throw new Error('Expected both setup task executions to exit 0');
+      await life.until(() => tabs().includes('Loka Preview'), 5000, 'Setup preview tab');
+      await step('S2', 'observed');
+      // Reload must use the committed choice even when it no longer heads the catalog.
+      await fs.writeFile(catalogPath, JSON.stringify({...catalog, apps: [apps[1], apps[0], ...apps.slice(2)]}));
+      await life.command(vscode, 'loka.preview.reload');
+      await step('S2', 'selected');
+      return;
+    }
     if (kind === 'F') {
       const rows = flow.skins(JSON.parse(await fs.readFile(join(directory, 'flow.json'), 'utf8')));
       const entry = async cell => { observer.idle(); await step(cell, 'entry'); };
@@ -236,6 +266,9 @@ exports.runSuite = async function (vscode, directory, kind, life) {
         await step(cell);
         await flow.picker(vscode, life, step, cell, 0, true);
       };
+      // S borrows the fresh SDK workspace before F1 produces its first catalog.
+      await step('S', 'notification');
+      await life.command(vscode, 'notifications.clearAll');
       await entry('F1');
       await step('F1', 'observed', await observer.configure(folder, configuration().get('configureCommand'), 0, 60000));
       const apps = flow.fixture(JSON.parse(await fs.readFile(join(result.buildDirectory, 'loka-web-apps.json'), 'utf8')));
@@ -345,7 +378,7 @@ exports.runSuite = async function (vscode, directory, kind, life) {
 
 exports.run = function () {
   const life = new Lifetime();
-  return life.run(() => exports.runSuite(require('vscode'), process.env.LOKA_SMOKE_CELL,
-    process.env.LOKA_SMOKE_KIND, life), error => publish(process.env.LOKA_SMOKE_CELL,
-    'error.json', {error: String(error.stack || error)}), process.env.LOKA_SMOKE_KIND === 'F' ? 1020000 : 180000);
+  const kind = process.env.LOKA_SMOKE_KIND;
+  return life.run(() => exports.runSuite(require('vscode'), process.env.LOKA_SMOKE_CELL, kind, life), error => publish(process.env.LOKA_SMOKE_CELL,
+    'error.json', {error: String(error.stack || error)}), ({F: 1020000, S2: 250000})[kind] ?? 180000);
 };

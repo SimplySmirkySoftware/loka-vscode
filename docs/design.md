@@ -260,6 +260,14 @@ These keys record observed milestones. Checking SDK performs no write to the wor
 
 The G cell opens the guide in the trusted development host. WG repeats the command after W installs and activates the placed extension, with native open-on-install disabled in the test profile. Both cells close editors first and require the visible, fully qualified SDK step in the workbench DOM. Runtime confirmation is pending on the pinned Linux host.
 
+### First-open setup
+
+The two workspace activation events match the literal paths `cmake/LokaWebApp.cmake` and `CMakeLists.txt`. Command contributions also activate the extension. Wiring decides once when trusted, either during activation or on the first grant of trust. VS Code can defer activation itself until trust is granted. Only the first workspace folder participates. A workspace memento suppresses repeat offers. Without the repository marker, wiring reads the top-level CMakeLists once and checks for the case-insensitive command invocation `loka_add_web_app` or the literal filename `LokaWebApp.cmake`. A successful decode in the configured build directory suppresses the offer. Wiring writes `loka.preview.setupShown` when presenting the two actions, including when the user dismisses them.
+
+**Set up** and **Loka: Set Up Preview** post the same intent into Build. Configure retains its one resume value and posts it only on process success. The resumed start checks the captured folder and reads the catalog once. A missing or invalid catalog at that point diagnoses Configure and ends setup. With a usable catalog, Build waits in its existing ASKING state for Selection. At the head of the serial write queue, Selection returns the committed identity or persists the first catalog app and returns its identity on success. A stale identity diagnoses Select Example. Build admits the completed destination after checking trust and folder again, captures the SDK, then runs the target. On success the display port compares the captured app with the committed selection. A match opens or reveals the app. A different selection ends setup silently. If panel creation or reveal throws, wiring reports the Open failure and opens the guide. If installation after disposal acknowledgement or timeout throws, Preview reports the Open failure and invokes the guide carried by the pending display. The LOADING document retains the guide action until its startup result. Task and preview failures keep their diagnostics and dispatch the existing guide command.
+
+Setup shares the command busy check, task process reconciliation, Selection storage repair and Preview replacement deadline. It introduces no timer, watcher, lifecycle phase or activation-owned progress flags. The flow smoke cell S observes the prompt and its actions after trust in F's fresh workspace copy, before F1 creates a catalog. The T3 and W fixtures have neither Loka marker.
+
 ### Creating a preview from a header
 
 Build admits FILE under the same trust and idle checks as a task. An unregistered file uses the expected path from `previewForFile`. A missing preview for a saved `src/<Stem>.h` or `.hpp` can produce a two-choice prompt. A lexical scan captures the namespace path of a matching non-template class or struct definition. It skips ordinary strings, comments, forward declarations, preprocessor directives and literal `#if 0` branches. It scans both branches of unknown conditionals. Other source paths, unreadable headers and unknown types retain the existing diagnostic.
@@ -284,8 +292,8 @@ An older extension that reports v2 as unsupported needs to be placed again.
 ## VS Code preview smoke
 
 The optional Linux smoke in `test/smoke/` loads the development
-extension with Workspace Trust enabled. Launch order is T3, R, optional T2, then optional F,
-with a fresh profile and owned workspace for each launch. F copies tracked source files from the Loka checkout (`LOKA_DIR`) into its workspace before Configure. W and WR follow
+extension with Workspace Trust enabled. Launch order is T3, R, optional T2, then F and S2 when the SDK tools are available,
+with a fresh profile and owned workspace for each launch. F and S2 each copy tracked source files from the Loka checkout (`LOKA_DIR`) before Configure. W and WR follow
 these cells using ordinary installed drivers (no extension development path).
 
 | Launch | Cells, in order | Observation |
@@ -294,6 +302,7 @@ these cells using ordinary installed drivers (no extension development path).
 | R | R1, R3, R2, R4, R5 | Activation and all nine contributed commands; Configure refusal; first Open refusal; Build refusal; Select Example refusal toast with no quick-input element, then successful command settlement after `notifications.clearAll`. No task starts throughout this suite. |
 | T2 | T1', T2 | Grant trust and first Open with the supplied built Web tree. |
 | F | F1–F10 | Configure, Build, first Open, Select Skin, Select Example, Build the selected example, Select Skin back to web, then successful and failing builds on save and creation of a component preview. |
+| S2 | S2 | Grant trust in a fresh SDK workspace and wait for the setup notification as evidence of automatic activation. Press Set up, observe both task exits and the running module, then reorder the private catalog and reload to verify the committed choice. |
 | W | W3, WG, W4 | Initially absent; place, trust, install from Workspace Recommendations, activate at the exact placed path. WG opens the installed walkthrough. Place a marked payload and restart without reinstall, observing the changed status. |
 | WR | WR1, WR2 | Cancel an untrusted install at the VS Code trust modal; restart W’s installed profile with fresh shared storage and verify no extension, command or status while the install record persists. |
 
@@ -399,7 +408,7 @@ LOKA_VSCODE and built `out/extension.js` are prerequisites. Missing prerequisite
 `LOKA_REQUIRE_VSCODE_SMOKE=1` makes them failures. Without LOKA_WEB_BUILD,
 T1'/T2 print a named skip and the remaining successful cells return 0.
 `LOKA_REQUIRE_VSCODE_RUNTIME=1` requires the Web tree and implies required smoke.
-F checks `emcmake` and `cmake` separately. Missing tools print a named F1–F10 skip;
+F checks `emcmake` and `cmake` separately. Missing tools print a named F1–F10 and S2 skip;
 the other launches can still pass. `LOKA_REQUIRE_VSCODE_FLOW=1` requires both and
 implies required smoke at the shell, supervisor and launcher prerequisite doors.
 SMOKE does not imply FLOW. A present but broken tool fails F1, rather than skipping.
