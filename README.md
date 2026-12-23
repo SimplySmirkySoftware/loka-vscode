@@ -6,6 +6,8 @@ Loka Preview builds and runs a Loka Web app or component in a VS Code webview. O
 
 Download `loka-preview-<version>.vsix` from the [GitHub Releases page](https://github.com/SimplySmirkySoftware/loka-vscode/releases). In VS Code, run **Extensions: Install from VSIX…** from the Command Palette and choose the downloaded file. Open your Loka workspace and review the workspace trust prompt. On first open in a trusted workspace without a preview catalog, choose **Set up** in the **Set up the Loka preview?** notification. No account is needed.
 
+Each release file carries a build provenance attestation. To check that a downloaded file was built by this repository's release workflow, run `gh attestation verify loka-preview-<version>.vsix --repo SimplySmirkySoftware/loka-vscode` (GitHub CLI).
+
 ## Getting started
 
 The first time you open a trusted Loka workspace without a preview catalog, VS Code asks **Set up the Loka preview?** Choose **Set up** to configure the project, select the first app, build it and open its preview. **Open the guide** takes you to the walkthrough. Dismissing the notification also counts as shown for that workspace.

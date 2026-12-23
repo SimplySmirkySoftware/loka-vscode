@@ -6,6 +6,8 @@ The `files` allowlist in `package.json` selects the payload for both vsce and de
 
 To cut a release, bump `version` in `package.json`, sync the lockfile, merge, then publish a GitHub Release tagged `v<version>`. The release workflow checks the exact tag, builds and tests that revision, and attaches its versioned VSIX. An existing asset of the same name causes the upload to fail.
 
+The release workflow has two jobs. `package` runs repository and dependency code with a read-only token and hands the VSIX over as a workflow artifact. `attach` holds the write permissions, checks out nothing, and only attests the file's build provenance and uploads it. Both workflows install with `npm ci --ignore-scripts`: no dependency needs an install script to build, test or package. Actions are pinned by commit; `.github/dependabot.yml` proposes updates for them and for the npm lockfile.
+
 ## VS Code shell
 
 The extension owns the Chromium cells for the production document’s startup,

@@ -28,7 +28,7 @@ jobs:
           cache-dependency-path: extension/package-lock.json
       - name: Build and test the extension
         run: |
-          npm ci
+          npm ci --ignore-scripts
           npm run check
           npm run build
           npm test
