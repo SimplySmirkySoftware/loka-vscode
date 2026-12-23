@@ -2,14 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {promises, existsSync, mkdirSync, readFileSync, symlinkSync, unlinkSync, writeFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
-import {dirname, join} from 'node:path';
+import {homedir} from 'node:os';
+import {delimiter, dirname, join} from 'node:path';
 import {wire, createPanelAdapter} from '../src/wire.ts';
 import {fakeHost} from './fake.ts';
 import {createPreview} from '../src/preview.ts';
 import type {PreviewDoors} from '../src/preview.ts';
 
 function fixture(t: {after(fn: () => void): void}, memento?: Parameters<typeof fakeHost>[0], preferences?: Map<string, unknown>) {
-  const f = fakeHost(memento, preferences); const activation = wire(f.api, f.context, f.readText);
+  const f = fakeHost(memento, preferences); const activation = wire(f.api, f.context, f.readText, f.isFile);
   t.after(() => { f.hooks.nativeDispose = () => {}; f.hooks.release = () => {}; activation.dispose(); f.cleanup(); });
   return {...f, activation};
 }
@@ -1074,10 +1075,10 @@ test('installed Configure guidance for bare emcmake', async t => {
   const message = "Configure failed: 1; EmCmake.PY not found on VS Code's PATH";
   assert.equal(f.statuses.at(-1), 'Loka: ' + message);
   assert.equal(f.output.length, 1);
-  assert.ok(f.output[0].startsWith(message));
+  assert.ok(f.output[0].startsWith('Set loka.preview.emsdk to the Emscripten SDK folder. Searched: '));
   assert.ok(f.output[0].endsWith('https://github.com/SimplySmirkySoftware/loka-vscode#if-configure-cannot-find-emcmake'));
-  assert.match(f.output[0], /source .*emsdk_env\.sh/);
-  assert.match(f.output[0], /emsdk_env\.bat.*Quit VS Code completely, then start it from that shell/);
+  assert.ok(f.output[0].includes(join(homedir(), 'emsdk')));
+  assert.ok(f.output[0].includes(message));
 });
 
 for (const later of ['STARTING', 'RUNNING', 'Build', 'Configure', 'dispose']) {
@@ -1110,3 +1111,67 @@ for (const later of ['STARTING', 'RUNNING', 'Build', 'Configure', 'dispose']) {
     assert.deepEqual(f.output, []);
   });
 }
+
+test('explicit unusable SDK refuses Configure and still admits Build', t => {
+  const f = fixture(t);
+  f.settings.emsdk = join(f.root, 'unactivated');
+  writeSdkLauncher(f.settings.emsdk);
+  f.command('configure');
+  assert.equal(f.tasks.length, 0);
+  assert.equal(f.statuses.at(-1), 'Loka: Emscripten SDK not found at ' + f.settings.emsdk + '; check loka.preview.emsdk');
+  f.command('build');
+  assert.deepEqual(f.tasks[0], new f.api.Task({type: 'loka'}, f.folder as never, 'Build', 'Loka',
+    new f.api.ProcessExecution('cmake', ['--build', f.root, '--target', 'TargetA'], {cwd: f.root})));
+});
+
+const windowsSdk = process.platform === 'win32';
+const sdkLauncher = windowsSdk ? 'emcmake.bat' : 'emcmake';
+
+function writeSdkLauncher(root: string) {
+  const compiler = join(root, 'upstream', 'emscripten');
+  mkdirSync(compiler, {recursive: true});
+  writeFileSync(join(compiler, sdkLauncher), '', {mode: 0o755});
+  return compiler;
+}
+
+test('Configure and Build receive the SDK environment and only Configure logs discovery', async t => {
+  const f = fixture(t);
+  f.settings.emsdk = '.';
+  f.settings.configureCommand = 'emcmake cmake';
+  const compiler = writeSdkLauncher(f.root);
+  writeFileSync(join(f.root, '.emscripten'), '');
+  const key = (windowsSdk && Object.keys(process.env).find(key => key.toUpperCase() === 'PATH')) || 'PATH';
+  const directories = [f.root, compiler];
+  if (process.env[key] !== undefined) directories.push(process.env[key]);
+  const env = {[key]: directories.join(delimiter),
+    EMSDK: f.root, EM_CONFIG: join(f.root, '.emscripten')};
+  for (const command of ['configure', 'build', 'configure']) {
+    f.command(command);
+    const task = f.tasks.at(-1) as {execution: {options: unknown}};
+    assert.deepEqual(task.execution.options, {cwd: f.root, env}, command);
+    const execution = {}; f.resolve(execution); await settle(); f.ended(execution, 0);
+  }
+  assert.deepEqual(f.output, Array(2).fill('Using Emscripten SDK at ' + f.root));
+});
+
+test('failed Configure probes the captured SDK PATH', async t => {
+  const f = fixture(t);
+  f.settings.emsdk = f.root;
+  const compiler = writeSdkLauncher(f.root);
+  writeFileSync(join(f.root, '.emscripten'), '');
+  f.settings.configureCommand = sdkLauncher + ' cmake';
+  const probes: string[] = [];
+  t.mock.method(promises, 'stat', async (file: string) => {
+    probes.push(file);
+    return {isFile: () => file === join(compiler, sdkLauncher)};
+  });
+  t.mock.method(promises, 'access', async () => {});
+  f.command('configure'); f.settings.emsdk = '/changed';
+  const execution = {}; f.resolve(execution); await settle(); f.ended(execution, 3);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  const first = join(f.root, sdkLauncher);
+  const extensions = windowsSdk ? (process.env.PATHEXT ?? '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean) : [];
+  assert.deepEqual(probes, [first, ...extensions.map(ext => first + ext), join(compiler, sdkLauncher)]);
+  assert.equal(f.statuses.at(-1), 'Loka: Configure failed: 3');
+  assert.deepEqual(f.output, ['Using Emscripten SDK at ' + f.root]);
+});

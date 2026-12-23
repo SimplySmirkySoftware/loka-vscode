@@ -1,3 +1,4 @@
+import type {Sdk} from './sdk.ts';
 import type {App} from './catalog.ts';
 import {createMailbox} from './mailbox.ts';
 
@@ -15,7 +16,7 @@ export type PreviewOffer = Readonly<{
 }>;
 
 /** Immutable admitted task input, retained through acquisition and completion. */
-export type Operation = Readonly<{cwd: string; origin: 'COMMAND' | 'SAVE'} & ({kind: 'CONFIGURE'; command: string; resume?: FileStart}
+export type Operation = Readonly<{sdk: Sdk; cwd: string; origin: 'COMMAND' | 'SAVE'} & ({kind: 'CONFIGURE'; command: string; resume?: FileStart}
   | {kind: 'BUILD'; directory: string; target: string; display?: FilePreview})>;
 
 type Command = Readonly<{kind: Operation['kind']}> | FileStart;
@@ -49,8 +50,8 @@ export type BuildPorts<E extends object> = Readonly<{
   saveScope(): SaveScope | undefined;
   /** Cost: Build per new idle window; one timer, cancelled once on replacement, coverage or shutdown. */
   after(ms: number, callback: () => void): () => void;
-  /** Cost: only after a Configure process fails; at most one host PATH lookup for a bare emcmake launcher. */
-  toolFound(word: string, cwd: string): Promise<boolean>;
+  /** Cost: only after a Configure process fails; at most one task PATH lookup for a bare emcmake launcher. */
+  toolFound(word: string, cwd: string, env?: Readonly<Record<string, string>>): Promise<boolean>;
   /** Cost: one status write; detail amends only the still-current operation’s report. */
   report(message: string, operation?: Operation, detail?: string): void;
   /** Nonthrowing asynchronous fault sink. Cost: once per failed settlement drain. */
@@ -60,8 +61,7 @@ export type BuildPorts<E extends object> = Readonly<{
 /** Cost: match the bare launcher at the start, without parsing the task shell command. */
 const emcmakeWord = /^[ \t\r\n]*(emcmake(?:\.(?:bat|cmd|exe|py))?)(?=[ \t\r\n]|$)/i;
 const configureHelp = 'https://github.com/SimplySmirkySoftware/loka-vscode#if-configure-cannot-find-emcmake';
-const sdkGuidance = 'Install and activate the Emscripten SDK. On Linux/macOS, source "<emsdk>/emsdk_env.sh". ' +
-  'On Windows, run emsdk_env.bat in Command Prompt. Quit VS Code completely, then start it from that shell.';
+const sdkGuidance = 'Set loka.preview.emsdk to the Emscripten SDK folder.';
 
 /** Acquisition owns early end facts; the acquired identity selects its outcome. */
 export type BuildRun<E> = Readonly<{kind: 'IDLE' | 'DISPOSED'}
@@ -140,7 +140,7 @@ export function createBuild<E extends object>(ports: BuildPorts<E>) {
           const failure = name + ' failed: ' + String(exit);
           const word = operation.kind === 'CONFIGURE' && emcmakeWord.exec(operation.command)?.[1];
           ports.report(failure, word ? operation : undefined);
-          if (word) void ports.toolFound(word, operation.cwd).then(found => {
+          if (word) void ports.toolFound(word, operation.cwd, operation.sdk.kind === 'found' ? operation.sdk.env : undefined).then(found => {
             if (!found) this.postAsync({kind: 'MISSING_TOOL', operation, failure, word});
           }, ports.fault);
         }
@@ -175,7 +175,9 @@ export function createBuild<E extends object>(ports: BuildPorts<E>) {
         case 'MISSING_TOOL': {
           if (this.run.kind !== 'IDLE') return;
           const message = `${event.failure}; ${event.word} not found on VS Code's PATH`;
-          ports.report(message, event.operation, message + '. ' + sdkGuidance + '\n' + configureHelp);
+          const sdk = event.operation.sdk;
+          const searched = sdk.kind === 'absent' ? sdk.searched : [sdk.root];
+          ports.report(message, event.operation, sdkGuidance + ' Searched: ' + searched.join(', ') + '.\n' + message + '\n' + configureHelp);
           return;
         }
         case 'SAVED': {

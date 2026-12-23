@@ -1,6 +1,7 @@
 import type * as vscode from 'vscode';
 import {existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync} from 'node:fs';
 import {basename, dirname, isAbsolute, relative, resolve, sep} from 'node:path';
+import {homedir} from 'node:os';
 import {randomUUID} from 'node:crypto';
 import {createPreview} from './preview.ts';
 import type {PreviewDoors, PreviewPanel} from './preview.ts';
@@ -10,6 +11,7 @@ import {currentSkin} from './skin.ts';
 import {legacySkinNames} from './skins.ts';
 import type {FilePreview, FileStart, Operation, PreviewOffer, SaveScope} from './build.ts';
 import {createSelection} from './selection.ts';
+import {findSdk, usableLauncher} from './sdk.ts';
 import {toolFound} from './configureTool.ts';
 import {createBuild} from './build.ts';
 
@@ -92,7 +94,7 @@ export function createPanelAdapter(api: typeof vscode, panel: vscode.WebviewPane
 /** Activation owns Selection, Build, the optional Preview and its UI subscriptions.
  * Cost: activation once; fixed twelve subscriptions, no task or workspace scans. */
 export function wire(api: typeof vscode, context: vscode.ExtensionContext,
-  readText = (file: string) => readFileSync(file, 'utf8')): vscode.Disposable {
+  readText = (file: string) => readFileSync(file, 'utf8'), isFile = usableLauncher): vscode.Disposable {
   let current: Slot | undefined;
   const output = api.window.createOutputChannel('Loka Preview');
   const status = api.window.createStatusBarItem(api.StatusBarAlignment.Left);
@@ -108,7 +110,7 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext,
   /** Cost: each settings/task/preview preparation; select the first folder without scanning. */
   const folder = () => api.workspace.workspaceFolders?.[0];
   /** Cost: each task or replacement once; read one folder-scoped setting. */
-  const setting = (name: 'buildDirectory' | 'configureCommand', scope = folder()?.uri): string =>
+  const setting = (name: 'buildDirectory' | 'configureCommand' | 'emsdk', scope = folder()?.uri): string =>
     api.workspace.getConfiguration('loka.preview', scope).get<string>(name)!;
   let reportedOperation: Operation | undefined;
   /** Cost: each owner status publication; one status item write. */
@@ -168,6 +170,15 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext,
       catch (error) { fault(error); }
     },
   });
+  /** Cost: once per prepared task; one SDK search in the first folder's setting scope. */
+  const sdkFor = (cwd: string, root = setting('emsdk')) => findSdk(root && resolve(cwd, root), homedir(), process.env, process.platform, isFile);
+  /** Cost: one direct or scaffold Configure; capture one command and SDK or return one diagnostic. */
+  const configure = (cwd: string, resume?: FileStart): Operation | {message: string} => {
+    const root = setting('emsdk');
+    const sdk = sdkFor(cwd, root);
+    if (root && sdk.kind === 'absent') return {message: 'Emscripten SDK not found at ' + root + '; check loka.preview.emsdk'};
+    return {kind: 'CONFIGURE', origin: 'COMMAND', cwd, sdk, command: setting('configureCommand'), resume};
+  };
   /** Cost: one unregistered FILE; check its expected path, then read and scan at most one header. */
   const prepareScaffold = (start: FileStart, expected: string): PreviewOffer | {message: string} => {
     const {cwd, folderUri, path} = start;
@@ -202,12 +213,12 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext,
         } catch (error) {
           return {message: (error as NodeJS.ErrnoException).code === 'EEXIST' ? absent : 'Cannot create preview: ' + String(error)};
         }
-        return {kind: 'CONFIGURE', origin: 'COMMAND', cwd, command: setting('configureCommand'),
-          resume: {...start, configured: true}};
+        return configure(cwd, {...start, configured: true});
       },
     };
   };
-  const build = createBuild<vscode.TaskExecution>({admitted, fault, toolFound, saveScope,
+  const build = createBuild<vscode.TaskExecution>({admitted, fault, saveScope,
+    toolFound: (word, cwd, env) => toolFound(word, cwd, process.platform === 'win32', env && {...env, PATHEXT: process.env.PATHEXT}),
     /** Cost: retain one settled operation identity; one comparison per hint, invalidated by any status write. */
     report(message, operation, detail) {
       if (detail && reportedOperation !== operation) return;
@@ -226,7 +237,7 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext,
       if (!admitted()) { report('Trust the workspace to preview'); return; }
       return selection.request(display.folderUri, display.app.id, {kind: 'FILE_BUILD', destination: display}).catch(fault);
     },
-    /** Cost: admitted idle start once; Configure reads one setting, Build prepares one row. */
+    /** Cost: admitted idle start once; one SDK search per prepared task, Build also prepares one row. */
     prepare(start) {
       const {kind} = start;
       if (kind === 'FILE') {
@@ -236,7 +247,7 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext,
         if (value.kind !== 'catalog') return value;
         const result = previewForFile(value, path);
         switch (result.kind) {
-          case 'found': return {kind: 'BUILD', origin: 'COMMAND', cwd, directory, target: result.app.target,
+          case 'found': return {kind: 'BUILD', origin: 'COMMAND', cwd, sdk: sdkFor(cwd), directory, target: result.app.target,
             display: {app: result.app, directory, folderUri, skins: value.skins}};
           case 'unregistered': return prepareScaffold(start, result.expected);
           case 'invalidName': return {message: 'A preview file name may contain only letters, digits and underscore. Use another file name and Select Example'};
@@ -246,18 +257,21 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext,
       const workspace = folder();
       if (!workspace) return {message: 'Open a workspace folder'};
       const cwd = workspace.uri.fsPath;
-      if (kind === 'CONFIGURE') return {kind, origin: 'COMMAND', cwd, command: setting('configureCommand')};
+      if (kind === 'CONFIGURE') return configure(cwd);
       const prepared = prepare();
       return 'message' in prepared ? prepared : {kind: 'BUILD', origin: kind === 'SAVE' ? 'SAVE' : 'COMMAND',
-        cwd, directory: prepared.directory, target: prepared.app.target};
+        cwd, sdk: sdkFor(cwd), directory: prepared.directory, target: prepared.app.target};
     },
     /** Cost: admitted task once; construct/execute one task from the completed operation. */
     execute(operation) {
+      const {sdk, cwd} = operation;
+      const options = sdk.kind === 'found' ? {cwd, env: sdk.env} : {cwd};
+      if (operation.kind === 'CONFIGURE' && sdk.kind === 'found') output.appendLine('Using Emscripten SDK at ' + sdk.root);
       const task = new api.Task({type: 'loka'}, folder()!,
         operation.kind === 'CONFIGURE' ? 'Configure' : 'Build', 'Loka',
         operation.kind === 'CONFIGURE'
-          ? new api.ShellExecution(operation.command, {cwd: operation.cwd})
-          : new api.ProcessExecution('cmake', ['--build', operation.directory, '--target', operation.target], {cwd: operation.cwd}));
+          ? new api.ShellExecution(operation.command, options)
+          : new api.ProcessExecution('cmake', ['--build', operation.directory, '--target', operation.target], options));
       if (operation.origin === 'SAVE') task.presentationOptions = {reveal: api.TaskRevealKind.Never, focus: false};
       return api.tasks.executeTask(task);
     },

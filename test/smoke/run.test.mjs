@@ -45,7 +45,7 @@ for (const [name, change, settings] of [
   for (const require of ['', 'LOKA_REQUIRE_VSCODE_SMOKE', 'LOKA_REQUIRE_VSCODE_RUNTIME', 'LOKA_REQUIRE_VSCODE_FLOW']) {
     const decision = prerequisiteDecision({...facts, ...change}, {...env, ...settings, [require]: '1'});
     assert.equal(decision.code, require ? 1 : 77);
-    assert.match(decision.lines.join('\n'), /R1 R2 R3 R4 R5 T1 K3 K2 K4 K1 T3 T1' T2.* W WR:/);
+    assert.match(decision.lines.join('\n'), /R1 R2 R3 R4 R5 T1 K3 K2 K4 K1 K5 T3 T1' T2.* W WR:/);
   }
 });
 test('missing Loka checkout skips the smoke unless a smoke cell is required', () => {
@@ -124,8 +124,8 @@ function fixture(kind, options = {}) {
       const [cell, phase] = steps[kind][index];
       const facts = {...result(kind), finalTrusted: phase !== 'ready' && kind !== 'R',
         trustGranted: phase !== 'ready' && kind !== 'R',
-        starts: ['K1', 'K2', 'K4'].includes(cell) ? 1 : 0, executions: 0,
-        exit: {K1: 0, K2: 3, K4: 127}[cell], ...options.patch};
+        starts: ['K1', 'K2', 'K4', 'K5'].includes(cell) ? 1 : 0, executions: 0,
+        exit: {K1: 0, K2: 3, K4: 127, K5: 0}[cell], ...options.patch};
       return options.raw ?? JSON.stringify({cell, phase, facts});
     },
     async go(n) { assert.equal(n, index++); acks.push(n); calls.push(['go', n]); }
@@ -141,17 +141,17 @@ function fixture(kind, options = {}) {
     return options.noStatus || options.noStatusAt === steps[kind][index][0] ? 'not ready' : stepStatuses[steps[kind][index][0]];
   }});
   return {calls, acks, owner, run: async () => {
-    try { await handshake(owner, {...cell(kind), moduleId: options.moduleId, missingEmcmake: options.missingEmcmake}, files, connect); } finally { Date.now = originalNow; }
+    try { await handshake(owner, {...cell(kind), moduleId: options.moduleId}, files, connect); } finally { Date.now = originalNow; }
   }};
 }
 test('steps: trust once, ordered acks, fresh UI and next-step deadlines, K1 control', async () => {
   const f = fixture('T3'); await f.run();
   assert.equal(f.calls.filter(c => c[1] === trustExpression).length, 1);
-  assert.deepEqual(f.acks, [0, 1, 2, 3, 4, 5, 6]);
+  assert.deepEqual(f.acks, [0, 1, 2, 3, 4, 5, 6, 7]);
   for (const [label, start, end] of f.calls.filter(c => ['status', 'Trust button'].includes(c[0])))
     assert.equal(end - start, 10000, label);
   assert.deepEqual(f.calls.filter(c => /^step-/.test(c[0])).map(c => c[2] - c[1]),
-    [40000, 15000, 15000, 45000, 45000, 45000, 15000]);
+    [40000, 15000, 15000, 45000, 45000, 45000, 45000, 15000]);
 });
 test('T3 pins its task automation shell to /bin/sh for K4', () => {
   const profile = 'terminal.integrated.automationProfile.linux';
@@ -159,8 +159,8 @@ test('T3 pins its task automation shell to /bin/sh for K4', () => {
   assert.equal(workspaceSettings('F', '/build', 'configure')[profile], undefined);
 });
 test('K4 requires the missing-emcmake hint when T3 starts without it on PATH', async () => {
-  await fixture('T3', {missingEmcmake: true, k4Status: "Loka: Configure failed: 127; emcmake not found on VS Code's PATH"}).run();
-  await assert.rejects(fixture('T3', {missingEmcmake: true}).run(), /K4.*status timed out/);
+  await fixture('T3', {k4Status: "Loka: Configure failed: 127; emcmake not found on VS Code's PATH"}).run();
+  await assert.rejects(fixture('T3', {k4Status: 'Loka: Configure failed: 127'}).run(), /K4.*status timed out/);
 });
 test('steps: Restricted Mode never clicks trust', async () => {
   const r = fixture('R'); await r.run();
@@ -190,7 +190,7 @@ for (const [name, options, message] of [
   const f = fixture('T3', options);
   await assert.rejects(f.run(), message);
   assert.equal(f.owner.abort.signal.aborted, true);
-  assert.equal(f.acks.length, options.exit === 9 ? 7 : options.noStatus ? 2 : 0);
+  assert.equal(f.acks.length, options.exit === 9 ? steps.T3.length : options.noStatus ? 2 : 0);
 });
 test('step failure: error during unsatisfied toast observation', async () => {
   const f = fixture('R', {errorAfterUI: true, errorUI: toastExpression, picker: true});
@@ -233,7 +233,7 @@ test('shell Node bootstrap optional and required branches', async () => {
         const run = spawnSync('/bin/bash', [join(extension, 'scripts/test/VscodeLokaSmokeTest.sh')],
           {env: {LOKA_DIR: '/fixture/loka', PATH: directory, [required]: '1'}, encoding: 'utf8'});
         assert.equal(run.status, required ? 1 : 77, run.stdout + run.stderr);
-        assert.match(run.stdout, /R1 R2 R3 R4 R5 T1 K3 K2 K4 K1 T3 T1' T2 F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 W WR:/);
+        assert.match(run.stdout, /R1 R2 R3 R4 R5 T1 K3 K2 K4 K1 K5 T3 T1' T2 F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 W WR:/);
       }
     }
   } finally { await rm(directory, {recursive: true, force: true}); }
@@ -281,7 +281,7 @@ test('unaudited Node prerequisite gives the exact reason', () => {
     const decision = prerequisiteDecision({...facts, node: '25.0.0'},
       {...env, LOKA_REQUIRE_VSCODE_SMOKE: required ? '1' : '0'});
     assert.equal(decision.code, required ? 1 : 77);
-    assert.equal(decision.lines[0], `[${required ? 'fail' : 'skip'}] R1 R2 R3 R4 R5 T1 K3 K2 K4 K1 T3 T1' T2 F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 W WR: Node 25.0.0 is not in the audited list for child-signal ordering`);
+    assert.equal(decision.lines[0], `[${required ? 'fail' : 'skip'}] R1 R2 R3 R4 R5 T1 K3 K2 K4 K1 K5 T3 T1' T2 F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 W WR: Node 25.0.0 is not in the audited list for child-signal ordering`);
   }
 });
 test('display selection skips live locks and admits stale or absent locks', async () => {

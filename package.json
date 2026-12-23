@@ -77,11 +77,17 @@
           "scope": "resource",
           "description": "Rebuild the selected example when a C/C++ or CMake file is saved with a preview open. Files in the build directory are excluded. A build directory equal to or above the workspace folder excludes every file."
         },
+        "loka.preview.emsdk": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "description": "Emscripten SDK root containing the emcmake launcher under upstream/emscripten. Leave empty to search the extension host for an SDK."
+        },
         "loka.preview.configureCommand": {
           "type": "string",
           "default": "emcmake cmake --preset web",
           "scope": "resource",
-          "description": "Shell command that configures the selected build directory. The task environment must provide emsdk."
+          "description": "Shell command that configures the selected build directory using the discovered SDK environment when available."
         }
       }
     }

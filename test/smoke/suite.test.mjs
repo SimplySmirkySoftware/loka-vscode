@@ -1,3 +1,6 @@
+import {statSync} from 'node:fs';
+import {spawnSync} from 'node:child_process';
+import {join} from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {setImmediate} from 'node:timers/promises';
@@ -137,6 +140,7 @@ for (const kind of ['T3', 'R']) test('suite operations and files: ' + kind, {tim
   const life = new Lifetime(), f = tasksFixture(life);
   // runSuite creates its own observer using the same event ports.
   const calls = [], seen = [];
+  let sdk;
   let grant, selectionResolve, command = "/bin/sh -c 'exit 3'", tab = false;
   const vscode = {...f.vscode, ConfigurationTarget: {WorkspaceFolder: 3},
     extensions: {getExtension() { return {isActive: true, async activate() {}}; }},
@@ -147,7 +151,9 @@ for (const kind of ['T3', 'R']) test('suite operations and files: ' + kind, {tim
         assert.equal(uri, f.folder.uri);
         return {get(key) { return key === 'buildDirectory' ? '/missing' : command; },
           async update(key, value, target) {
-            assert.equal(key, 'configureCommand'); assert.equal(target, 3);
+            assert.equal(target, 3);
+            if (key === 'emsdk') { sdk = value; return; }
+            assert.equal(key, 'configureCommand');
             await Promise.resolve(); command = value; calls.push('updated');
           }};
       }},
@@ -158,18 +164,22 @@ for (const kind of ['T3', 'R']) test('suite operations and files: ' + kind, {tim
       if (name === 'loka.preview.selectExample') return new Promise(resolve => { selectionResolve = resolve; });
       if (name === 'notifications.clearAll') selectionResolve();
       if (name === 'loka.preview.configure' && vscode.workspace.isTrusted) {
+        if (command === 'emcmake /bin/true') {
+          assert.ok(statSync(join(sdk, '.emscripten')).isFile());
+          assert.equal(spawnSync('emcmake', ['/bin/true'], {env: {EMSDK: sdk, EM_CONFIG: join(sdk, '.emscripten'), PATH: join(sdk, 'upstream', 'emscripten')}}).status, 0);
+        }
         f.execution.task.execution.commandLine = command;
         f.handlers.onDidStartTask({execution: f.execution});
         f.handlers.onDidStartTaskProcess({execution: f.execution, processId: 10});
-        f.handlers.onDidEndTaskProcess({execution: f.execution, exitCode: {"/bin/sh -c 'exit 3'": 3, 'emcmake cmake': 127, 'exit 0': 0}[command]});
+        f.handlers.onDidEndTaskProcess({execution: f.execution, exitCode: {"/bin/sh -c 'exit 3'": 3, 'emcmake cmake': 127, 'exit 0': 0, 'emcmake /bin/true': 0}[command]});
       }
       return Promise.resolve();
     }}
   };
-  const pending = life.run(() => runSuite(vscode, directory, kind, life, true), async error => { throw error; });
+  const pending = life.run(() => runSuite(vscode, directory, kind, life), async error => { throw error; });
   pending.catch(() => {});
   try {
-    const total = kind === 'T3' ? 7 : 6;
+    const total = kind === 'T3' ? 8 : 6;
     for (let n = 0; n < total; n++) {
       let value;
       for (const deadline = Date.now() + 5000; !value;) {
@@ -189,7 +199,7 @@ for (const kind of ['T3', 'R']) test('suite operations and files: ' + kind, {tim
     }
     await pending;
     assert.deepEqual(seen, kind === 'T3'
-      ? ['T1/ready', 'T1/trusted', 'K3/observed', 'K2/observed', 'K4/observed', 'K1/observed', 'T3/observed']
+      ? ['T1/ready', 'T1/trusted', 'K3/observed', 'K2/observed', 'K4/observed', 'K1/observed', 'K5/observed', 'T3/observed']
       : ['R1/observed', 'R3/observed', 'R2/observed', 'R4/observed', 'R5/toast', 'R5/cleared']);
     assert.equal(calls.filter(c => c === 'loka.preview.open').length, 1);
     if (kind === 'R') assert.ok(calls.indexOf('notifications.clearAll') > calls.indexOf('loka.preview.selectExample'));

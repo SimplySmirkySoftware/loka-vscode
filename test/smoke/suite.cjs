@@ -160,7 +160,7 @@ class TaskObserver {
 exports.TaskObserver = TaskObserver;
 
 /** Cost: each suite step writes one immutable snapshot then polls only its own acknowledgement. */
-exports.runSuite = async function (vscode, directory, kind, life, missingEmcmake = false) {
+exports.runSuite = async function (vscode, directory, kind, life) {
   const observer = new TaskObserver(vscode, life);
   observer.idle();
   const result = {initialTrusted: vscode.workspace.isTrusted, trustGranted: false,
@@ -314,7 +314,7 @@ exports.runSuite = async function (vscode, directory, kind, life, missingEmcmake
       await step('K3', 'observed', observer.negative(from));
       await step('K2', 'observed', await observer.configure(folder, "/bin/sh -c 'exit 3'", 3));
       life.check();
-      const missingCommand = missingEmcmake ? 'emcmake cmake' : './missing-configure-tool';
+      const missingCommand = 'emcmake cmake';
       await configuration().update('configureCommand', missingCommand, vscode.ConfigurationTarget.WorkspaceFolder);
       life.check();
       await step('K4', 'observed', await observer.configure(folder, missingCommand, 127));
@@ -323,6 +323,18 @@ exports.runSuite = async function (vscode, directory, kind, life, missingEmcmake
       life.check();
       if (configuration().get('configureCommand') !== 'exit 0') throw new Error('K1 effective setting did not update');
       await step('K1', 'observed', await observer.configure(folder, 'exit 0', 0));
+      const sdk = join(directory, 'fake sdk');
+      const compiler = join(sdk, 'upstream', 'emscripten');
+      await fs.mkdir(compiler, {recursive: true});
+      await fs.writeFile(join(sdk, '.emscripten'), '');
+      await fs.writeFile(join(compiler, 'emcmake'), '#!/bin/sh\nprintf "%s\\n" "$EMSDK" "$EM_CONFIG" "$1" > "$EMSDK/ran" && exec "$@"\n', {mode: 0o755});
+      await configuration().update('emsdk', sdk, vscode.ConfigurationTarget.WorkspaceFolder);
+      const command = 'emcmake /bin/true';
+      await configuration().update('configureCommand', command, vscode.ConfigurationTarget.WorkspaceFolder);
+      const task = await observer.configure(folder, command, 0);
+      const expected = [sdk, join(sdk, '.emscripten'), '/bin/true', ''].join('\n');
+      if (await fs.readFile(join(sdk, 'ran'), 'utf8') !== expected) throw new Error('K5 fake emcmake received unexpected SDK environment or argument');
+      await step('K5', 'observed', task);
     }
     await open(kind);
   }
@@ -331,6 +343,6 @@ exports.runSuite = async function (vscode, directory, kind, life, missingEmcmake
 exports.run = function () {
   const life = new Lifetime();
   return life.run(() => exports.runSuite(require('vscode'), process.env.LOKA_SMOKE_CELL,
-    process.env.LOKA_SMOKE_KIND, life, process.env.LOKA_SMOKE_MISSING_EMCMAKE === '1'), error => publish(process.env.LOKA_SMOKE_CELL,
+    process.env.LOKA_SMOKE_KIND, life), error => publish(process.env.LOKA_SMOKE_CELL,
     'error.json', {error: String(error.stack || error)}), process.env.LOKA_SMOKE_KIND === 'F' ? 1020000 : 180000);
 };
