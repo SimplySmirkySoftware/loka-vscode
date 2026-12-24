@@ -188,7 +188,7 @@ export function createBuild<E extends object>(ports: BuildPorts<E>) {
           const message = `${event.failure}; ${event.word} not found on VS Code's PATH`;
           const sdk = event.operation.sdk;
           const searched = sdk.kind === 'absent' ? sdk.searched : [sdk.root];
-          ports.report(message, event.operation, sdkSearchGuidance(searched) + '\n' + message + '\n' + configureHelp);
+          ports.report(message, event.operation, sdkSearchGuidance(searched, sdk.kind === 'absent') + '\n' + message + '\n' + configureHelp);
           return;
         }
         case 'SAVED': {

@@ -43,7 +43,7 @@ export function fakeHost(memento: 'explicit' | 'eager' = 'explicit', preferences
   const panels: FakePanel[] = [], tasks: unknown[] = [];
   const processListeners: ((e: {execution: object; exitCode?: number}) => void)[] = [];
   const taskListeners: ((e: {execution: object}) => void)[] = [];
-  const notifications: {message: string; buttons: string[]; answer(label?: string): void}[] = [];
+  const notifications: {message: string; buttons: (string | vscode.MessageOptions)[]; answer(label?: string): void}[] = [];
   let grant: (() => void) | undefined;
   let trusted = true;
   let resolveTask!: (execution: object) => void;
@@ -103,7 +103,14 @@ export function fakeHost(memento: 'explicit' | 'eager' = 'explicit', preferences
         }});
       },
     }),
+    ProgressLocation: strict({Notification: 15}),
     window: strict({
+      async withProgress(options: {location: number; cancellable: boolean},
+        work: (progress: {report(): void}, token: Pick<vscode.CancellationToken, 'isCancellationRequested' | 'onCancellationRequested'>) => Promise<void>) {
+        assert.equal(options.location, 15);
+        assert.equal(options.cancellable, true);
+        await work({report() {}}, {isCancellationRequested: false, onCancellationRequested: () => ({dispose() {}})});
+      },
       activeTextEditor: undefined as {document: {uri: ReturnType<typeof uri>}} | undefined,
       createOutputChannel(name: string) { assert.equal(name, 'Loka Preview'); return strict({
         ...subscription('output'), appendLine(text: string) { use('output'); hooks.output(text); output.push(text); },
@@ -111,7 +118,7 @@ export function fakeHost(memento: 'explicit' | 'eager' = 'explicit', preferences
       createStatusBarItem(alignment: number) { assert.equal(alignment, 1); return strict({
         ...subscription('status'), show() {}, set text(text: string) { use('status'); hooks.status(text); statuses.push(text); },
       }); },
-      showInformationMessage(message: string, ...buttons: string[]) {
+      showInformationMessage(message: string, ...buttons: (string | vscode.MessageOptions)[]) {
         return new Promise<string | undefined>(answer => notifications.push({message, buttons, answer}));
       },
       showErrorMessage(message: string) { errors.push(message); return hooks.error(); },
@@ -147,7 +154,7 @@ export function fakeHost(memento: 'explicit' | 'eager' = 'explicit', preferences
   const catalogReads: string[] = [];
   const eagerValues = new Map<string, unknown>();
   const writes: {key: string; value: unknown; commit(): void; resolve(): void; reject(error: unknown): void}[] = [];
-  const context = strict({subscriptions: [] as vscode.Disposable[], workspaceState: strict({
+  const context = strict({globalStorageUri: uri(join(root, 'globalStorage')), subscriptions: [] as vscode.Disposable[], workspaceState: strict({
     get(key: string) { return eagerValues.has(key) ? eagerValues.get(key) : preferences.get(key); },
     update(key: string, value: unknown) {
       if (memento === 'eager') eagerValues.set(key, value);

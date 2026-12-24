@@ -138,3 +138,15 @@ test('Linux skips bundled Python discovery', () => {
   assert.ok(sdk.kind === 'found' && !Object.hasOwn(sdk.env, 'EMSDK_PYTHON'));
   assert.equal(listings, 0);
 });
+
+test('managed SDK is last after all Windows user roots and an explicit setting stays exclusive', () => {
+  const home = 'D:\\home', env = {EMSDK: 'D:\\env'}, managed = 'D:\\store\\emsdk';
+  const roots = [env.EMSDK, win32.join(home, 'emsdk'), 'C:\\emsdk', managed];
+  for (const [i, root] of roots.entries()) {
+    const sdk = findSdk('', home, env, 'win32', file => roots.slice(i).some(r => file.startsWith(r + '\\')),
+      () => [], managed);
+    assert.equal(sdk.kind === 'found' && sdk.root, root);
+  }
+  assert.deepEqual(findSdk('D:\\chosen', home, env, 'win32', () => false, () => [], managed),
+    {kind: 'absent', searched: ['D:\\chosen']});
+});

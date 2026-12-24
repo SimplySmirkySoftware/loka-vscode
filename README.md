@@ -38,9 +38,23 @@ For a header such as `src/Card.hpp` or `src/Card.h` that defines a non-template 
 
 The defaults are `loka.preview.buildDirectory = build/wasm/web` and `loka.preview.configureCommand = emcmake cmake --preset web`. For an app with a different build layout, set both values in the app workspace so Configure writes the catalog where Preview reads it. With a preview open, saving a C/C++ or CMake file can rebuild the selection. Set `loka.preview.buildOnSave` to `false` to disable this.
 
+### Install the SDK from the extension
+
+Choose **Install SDK** in the walkthrough or run **Loka: Install Emscripten SDK**. The confirmation shows the download size and the extension host’s per-user destination. Choose **Install** to download and activate Emscripten SDK 7.0.0 there. Follow progress in **Output → Loka Preview**. You can cancel and run the command again later.
+
+| Extension host | Approximate download |
+| --- | ---: |
+| Windows x64 | 778 MiB |
+| macOS arm64 | 372 MiB |
+| macOS x64 | 364 MiB |
+| Linux x64 | 338 MiB |
+| Linux arm64 | 320 MiB |
+
+Linux requires `python3` on PATH for installation and subsequent builds. Windows and macOS download a temporary Python interpreter.
+
 ### If Configure cannot find emcmake
 
-If you need the SDK, follow the [Emscripten installation instructions](https://emscripten.org/docs/getting_started/downloads.html) to install and activate it. Set `loka.preview.emsdk` to the root folder of your activated Emscripten SDK, the folder containing `upstream/emscripten/emcmake` (the `emcmake.bat` launcher on Windows). In a remote workspace, use a path on the extension host. With the setting empty, the extension tries the host’s `EMSDK` directory if its path is absolute, then `emsdk` in the host user’s home directory, then `C:\emsdk` on Windows. With an explicit setting, it resolves relative paths against the workspace folder and checks only that directory. An unusable setting stops Configure. Build can still use an existing build tree.
+If you need the SDK, follow the [Emscripten installation instructions](https://emscripten.org/docs/getting_started/downloads.html) to install and activate it. Set `loka.preview.emsdk` to the root folder of your activated Emscripten SDK, the folder containing `upstream/emscripten/emcmake` (the `emcmake.bat` launcher on Windows). In a remote workspace, use a path on the extension host. With the setting empty, the extension tries the host’s `EMSDK` directory if its path is absolute, then `emsdk` in the host user’s home directory, then `C:\emsdk` on Windows, then the extension’s installed SDK. With an explicit setting, it resolves relative paths against the workspace folder and checks only that directory. An unusable setting stops Configure. Build can still use an existing build tree.
 
 Configure and Build use the first SDK whose launcher and root `.emscripten` are both regular files. The launcher also needs execute permission on POSIX. With an SDK selected, the task PATH contains the SDK root and its `upstream/emscripten` directory followed by the extension host’s PATH, so for tools available only through `terminal.integrated.env.*`, put them on VS Code’s PATH or leave `loka.preview.emsdk` empty with no SDK in the searched locations. It sets `EMSDK` to the root and `EM_CONFIG` to `<root>/.emscripten`. Emscripten reads its own Node configuration. The extension inherits `EMSDK_NODE`. Configure logs the selected SDK in **Output → Loka Preview**.
 

@@ -559,3 +559,11 @@ throws and one command registration removed (the activation check of the first
 launch), admission always false (K3), the `started` message ignored (T2), the
 trust click omitted (T1). Remote WSL/Windows hosts and the exclusions above
 remain unverified.
+
+## Install Emscripten SDK (step 2b)
+
+The walkthrough and Command Palette share one installer per activation. It reserves the command before opening the modal. Only **Install** admits work. A single cancellable notification covers discovery, download, extraction, install, activation, final discovery and cleanup. An existing usable destination completes the step immediately. An incomplete destination is replaced on a confirmed retry. Automatic discovery tries the managed destination last. An explicit SDK setting remains exclusive.
+
+`src/sdkPins.ts` pins SDK 7.0.0, the emsdk source commit, the bootstrap Python filenames and SHA-256 digests, and the download estimates. GitHub serves the source archive over HTTPS at the commit-specific URL. Its bytes can change between archive generations. The installer follows up to four HTTPS redirects and hashes each Windows or macOS Python archive before extraction. emsdk’s own tool downloads rely on HTTPS only. emsdk does not hash-check those downloads.
+
+The installer extracts emsdk under the extension host’s global storage and uses a temporary sibling for archives and bootstrap Python. Linux uses python3 from PATH. The installer spawns Python directly for install and activate with PYTHONHOME and PYTHONPATH removed. Child output goes to Loka Preview. Activation is local to the SDK. Cancellation aborts the current transfer or kills the direct child before cleanup. Windows and macOS installations have not yet been runtime-verified.

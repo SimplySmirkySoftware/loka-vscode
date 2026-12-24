@@ -16,7 +16,7 @@ function fixture(t: {after(fn: () => void): void}, memento?: Parameters<typeof f
 }
 test('commands reach owners; panel options, resource roots, URI and task cwd are exact', async t => {
   const f = fixture(t);
-  assert.deepEqual([...f.commands.keys()], ['loka.preview.open', 'loka.preview.build', 'loka.preview.reload', 'loka.preview.configure', 'loka.preview.selectExample', 'loka.preview.selectSkin', 'loka.preview.thisFile', 'loka.preview.checkSdk', 'loka.preview.setUp', 'loka.preview.guide']);
+  assert.deepEqual([...f.commands.keys()], ['loka.preview.open', 'loka.preview.build', 'loka.preview.reload', 'loka.preview.configure', 'loka.preview.selectExample', 'loka.preview.selectSkin', 'loka.preview.thisFile', 'loka.preview.checkSdk', 'loka.preview.installSdk', 'loka.preview.setUp', 'loka.preview.guide']);
   f.command('reload'); assert.equal(f.panels.length, 0);
   f.command('open'); f.command('open'); const p = f.panels[0];
   assert.equal(f.panels.length, 1); assert.equal(p.reveals, 1);
@@ -1078,6 +1078,7 @@ test('installed Configure guidance for bare emcmake', async t => {
   assert.ok(f.output[0].startsWith('Set loka.preview.emsdk to the Emscripten SDK folder. Searched: '));
   assert.ok(f.output[0].endsWith('https://github.com/SimplySmirkySoftware/loka-vscode#if-configure-cannot-find-emcmake'));
   assert.ok(f.output[0].includes(join(homedir(), 'emsdk')));
+  assert.ok(f.output[0].includes('Loka: Install Emscripten SDK'));
   assert.ok(f.output[0].includes(message));
 });
 
@@ -1438,3 +1439,25 @@ for (const method of ['create', 'reveal']) {
     f.command('build'); assert.equal(f.tasks.length, 2);
   });
 }
+
+test('Install SDK requires the modal action, shares discovery and publishes sdkFound', async t => {
+  const f = fixture(t);
+  const dest = join(f.context.globalStorageUri.fsPath, 'emsdk');
+  f.command('checkSdk');
+  assert.match(f.output.at(-1)!, /Run Loka: Install Emscripten SDK/);
+  const declined = f.command('installSdk');
+  assert.deepEqual(f.notifications[0].buttons, [{modal: true}, 'Install']);
+  assert.ok(f.notifications[0].message.includes(dest));
+  f.notifications[0].answer(); await declined;
+  assert.equal(existsSync(dest), false);
+  assert.deepEqual(f.dispatched, []);
+  writeSdkLauncher(dest);
+  writeFileSync(join(dest, '.emscripten'), '');
+  const accepted = f.command('installSdk');
+  f.notifications[1].answer('Install'); await accepted;
+  assert.deepEqual(f.dispatched, [contextWrite('sdkFound')]);
+  assert.ok(f.statuses.at(-1)!.includes('already installed at ' + dest));
+  f.command('checkSdk');
+  assert.ok(f.statuses.at(-1)!.includes('found at ' + dest));
+  assert.equal(f.settings.emsdk, '');
+});
