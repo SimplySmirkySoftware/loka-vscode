@@ -8,3 +8,9 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # Follows engines.vscode in package.json; packaging refuses a newer one.
+      - dependency-name: "@types/vscode"
+      # Follows the Node major the build and CI run on.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
