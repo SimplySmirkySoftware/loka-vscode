@@ -9,8 +9,9 @@ import {fakeHost} from './fake.ts';
 import {createPreview} from '../src/preview.ts';
 import type {PreviewDoors} from '../src/preview.ts';
 
-function fixture(t: {after(fn: () => void): void}, memento?: Parameters<typeof fakeHost>[0], preferences?: Map<string, unknown>) {
-  const f = fakeHost(memento, preferences); const activation = wire(f.api, f.context, f.readText, f.isFile);
+function fixture(t: {after(fn: () => void): void}, memento?: Parameters<typeof fakeHost>[0], preferences?: Map<string, unknown>,
+  platformKey?: string) {
+  const f = fakeHost(memento, preferences); const activation = wire(f.api, f.context, f.readText, f.isFile, platformKey);
   t.after(() => { f.hooks.nativeDispose = () => {}; f.hooks.release = () => {}; activation.dispose(); f.cleanup(); });
   return {...f, activation};
 }
@@ -1441,13 +1442,13 @@ for (const method of ['create', 'reveal']) {
 }
 
 test('Install SDK requires the modal action, shares discovery and publishes sdkFound', async t => {
-  const f = fixture(t);
+  const f = fixture(t, undefined, undefined, 'win32-x64');
   const dest = join(f.context.globalStorageUri.fsPath, 'emsdk');
   f.command('checkSdk');
   assert.match(f.output.at(-1)!, /Run Loka: Install Emscripten SDK/);
   const declined = f.command('installSdk');
   assert.deepEqual(f.notifications[0].buttons, [{modal: true}, 'Install']);
-  assert.ok(f.notifications[0].message.includes(dest));
+  assert.ok(f.notifications[0].message.includes('778 MiB to ' + dest));
   f.notifications[0].answer(); await declined;
   assert.equal(existsSync(dest), false);
   assert.deepEqual(f.dispatched, []);
@@ -1460,4 +1461,17 @@ test('Install SDK requires the modal action, shares discovery and publishes sdkF
   f.command('checkSdk');
   assert.ok(f.statuses.at(-1)!.includes('found at ' + dest));
   assert.equal(f.settings.emsdk, '');
+});
+
+test('Install SDK reports the managed destination when a scoped setting hides it', async t => {
+  const f = fixture(t, undefined, undefined, 'linux-x64');
+  const dest = join(f.context.globalStorageUri.fsPath, 'emsdk');
+  writeSdkLauncher(dest);
+  writeFileSync(join(dest, '.emscripten'), '');
+  f.settings.emsdk = 'missing-local-sdk';
+  const accepted = f.command('installSdk');
+  f.notifications[0].answer('Install'); await accepted;
+  assert.ok(f.statuses.at(-1)!.includes('already installed at ' + dest));
+  assert.deepEqual(f.dispatched, []);
+  assert.match(f.output.at(-1)!, /clear or correct loka\.preview\.emsdk/i);
 });

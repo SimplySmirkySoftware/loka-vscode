@@ -96,7 +96,8 @@ export function createPanelAdapter(api: typeof vscode, panel: vscode.WebviewPane
 /** Activation owns Selection, Build, the optional Preview and its UI subscriptions.
  * Cost: activation once; fixed command subscriptions and at most one trust listener, no task or workspace scans. */
 export function wire(api: typeof vscode, context: vscode.ExtensionContext,
-  readText = (file: string) => readFileSync(file, 'utf8'), isFile = usableLauncher): vscode.Disposable {
+  readText = (file: string) => readFileSync(file, 'utf8'), isFile = usableLauncher,
+  platformKey = process.platform + '-' + process.arch): vscode.Disposable {
   let current: Slot | undefined;
   const output = api.window.createOutputChannel('Loka Preview');
   const status = api.window.createStatusBarItem(api.StatusBarAlignment.Left);
@@ -434,7 +435,7 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext,
   /** Cost: one button or failed intent dispatches the existing guide command once. */
   const guide = () => { void Promise.resolve(api.commands.executeCommand('loka.preview.guide')).catch(fault); };
   /** Cost: one modal and one cancellable notification per accepted install. Each child chunk writes once. */
-  const installer = createInstaller(context.globalStorageUri.fsPath, platforms[process.platform + '-' + process.arch], {
+  const installer = createInstaller(context.globalStorageUri.fsPath, platforms[platformKey], {
     confirm: async message => await api.window.showInformationMessage(message, {modal: true}, 'Install') === 'Install',
     progress: (work, cancel) => api.window.withProgress({location: api.ProgressLocation.Notification,
       title: 'Install Emscripten SDK', cancellable: true}, async (progress, token) => {
@@ -446,7 +447,13 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext,
     }),
     report: message => { if (subscriptions.length) report(message); },
     output: chunk => { if (subscriptions.length) output.append(chunk); },
-    found: () => complete('sdkFound'),
+    found() {
+      const workspace = folder();
+      if (!workspace) return;
+      const root = setting('emsdk', workspace.uri);
+      if (sdkFor(workspace.uri.fsPath, root).kind === 'found') complete('sdkFound');
+      else if (root) output.appendLine('Clear or correct loka.preview.emsdk to use the installed SDK.');
+    },
     failed(message) {
       if (!subscriptions.length) return;
       report(message);

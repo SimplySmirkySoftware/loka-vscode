@@ -28,6 +28,7 @@ export function createInstaller(storage: string, platform: PlatformInstall | und
       active = controller;
       const {signal} = controller;
       let step = 'Check platform';
+      let release: (() => Promise<void>) | undefined;
       try {
         if (!platform) throw new Error('Unsupported platform. See manual SDK setup in the README.');
         step = 'Confirm installation';
@@ -36,6 +37,9 @@ export function createInstaller(storage: string, platform: PlatformInstall | und
         signal.throwIfAborted();
         await ui.progress(async progress => {
           const start = (name: string) => { signal.throwIfAborted(); step = name; progress(name); };
+          start('Lock installer storage');
+          release = await io.lock(storage);
+          if (!release) { ui.report('Emscripten SDK installation is running in another window'); return; }
           start('Check destination');
           if (io.usable(destination)) {
             ui.found(); ui.report('Emscripten SDK already installed at ' + destination); return;
@@ -88,7 +92,11 @@ export function createInstaller(storage: string, platform: PlatformInstall | und
       } catch (error) {
         if (signal.aborted) ui.report('Emscripten SDK installation cancelled');
         else ui.failed(step + ': ' + error);
-      } finally { active = undefined; }
+      } finally {
+        try { await release?.(); }
+        catch (error) { ui.failed('Release installer lock: ' + error); }
+        finally { active = undefined; }
+      }
     },
   });
 }
