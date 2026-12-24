@@ -9,8 +9,9 @@ export const sdkMissing = (setting: string): string =>
   'Emscripten SDK not found' + (setting ? ' at ' + setting : '') + '; check loka.preview.emsdk';
 
 /** Cost: Check SDK or a failed Configure hint once; list the captured search roots. */
-export const sdkSearchGuidance = (searched: readonly string[]): string =>
-  'Set loka.preview.emsdk to the Emscripten SDK folder. Searched: ' + searched.join(', ') + '.';
+export const sdkSearchGuidance = (searched: readonly string[], automatic = false): string =>
+  'Set loka.preview.emsdk to the Emscripten SDK folder. Searched: ' + searched.join(', ') + '.' +
+  (automatic ? ' Run Loka: Install Emscripten SDK.' : '');
 
 /** Cost: one environment lookup on POSIX, one key scan on Windows. */
 export function pathKey(env: NodeJS.ProcessEnv, windows: boolean): string {
@@ -42,12 +43,12 @@ function bundledPython(root: string, platform: NodeJS.Platform, isFile: typeof u
 
 /** Cost: one launcher probe per distinct candidate, one config probe per usable launcher, one optional Python search after success. */
 export function findSdk(setting: string, home: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform,
-  isFile = usableLauncher, list: (directory: string) => string[] = readdirSync): Sdk {
+  isFile = usableLauncher, list: (directory: string) => string[] = readdirSync, destination?: string): Sdk {
   const windows = platform === 'win32';
   const path = windows ? win32 : posix;
   const inherited = env.EMSDK;
   const absolute = inherited && path.isAbsolute(inherited) && (!windows || win32.parse(inherited).root.length > 1);
-  const candidates = setting ? [setting] : [absolute && inherited, path.join(home, 'emsdk'), windows && 'C:\\emsdk'];
+  const candidates = setting ? [setting] : [absolute && inherited, path.join(home, 'emsdk'), windows && 'C:\\emsdk', destination];
   const searched: string[] = [];
   for (const root of new Set(candidates)) {
     if (!root) continue;

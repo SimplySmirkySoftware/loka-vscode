@@ -23,8 +23,8 @@ try {
   assert.equal(typeof extension.deactivate, 'function');
   assert.ok(intercepted > before, 'entry must import vscode through the redirected loader');
   extension.activate(f.context);
-  assert.deepEqual([...f.commands.keys()], ['loka.preview.open', 'loka.preview.build', 'loka.preview.reload', 'loka.preview.configure', 'loka.preview.selectExample', 'loka.preview.selectSkin', 'loka.preview.thisFile', 'loka.preview.checkSdk', 'loka.preview.setUp', 'loka.preview.guide']);
-  assert.equal(f.subscriptions.length, 15, 'UI, commands, save and both task listeners registered');
+  assert.deepEqual([...f.commands.keys()], ['loka.preview.open', 'loka.preview.build', 'loka.preview.reload', 'loka.preview.configure', 'loka.preview.selectExample', 'loka.preview.selectSkin', 'loka.preview.thisFile', 'loka.preview.checkSdk', 'loka.preview.installSdk', 'loka.preview.setUp', 'loka.preview.guide']);
+  assert.equal(f.subscriptions.length, 16, 'UI, commands, save and both task listeners registered');
   assert.equal(f.context.subscriptions.length, 1, 'activation disposal registered');
   assert.deepEqual(manifest.activationEvents, ['workspaceContains:cmake/LokaWebApp.cmake', 'workspaceContains:CMakeLists.txt']);
   assert.deepEqual(manifest.contributes.commands.find(c => c.command === 'loka.preview.selectSkin'),
@@ -36,7 +36,7 @@ try {
   f.preferences.set('loka.preview.skin:' + f.folder.uri.toString(), 'classic');
   f.command('open');
   assert.ok(f.panels[0].html.includes('lokaSkin: "classic"'), 'compiled preference reaches document');
-  assert.equal(f.subscriptions.length, 17, 'panel listeners registered');
+  assert.equal(f.subscriptions.length, 18, 'panel listeners registered');
   extension.deactivate();
   assert.ok(f.subscriptions.every(s => s.attempts === 1 && !s.active), 'deactivate must release every subscription');
   assert.equal(f.panels[0].disposeAttempts, 1);

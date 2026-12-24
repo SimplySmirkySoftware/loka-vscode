@@ -12,6 +12,8 @@ import {legacySkinNames} from './skins.ts';
 import type {Decision, FilePreview, FileStart, Resume, Operation, PreviewOffer, SaveScope} from './build.ts';
 import {createSelection} from './selection.ts';
 import {findSdk, sdkMissing, sdkSearchGuidance, usableLauncher} from './sdk.ts';
+import {createInstaller} from './sdkInstall.ts';
+import {platforms} from './sdkPins.ts';
 import {toolFound} from './configureTool.ts';
 import {createBuild} from './build.ts';
 
@@ -94,7 +96,8 @@ export function createPanelAdapter(api: typeof vscode, panel: vscode.WebviewPane
 /** Activation owns Selection, Build, the optional Preview and its UI subscriptions.
  * Cost: activation once; fixed command subscriptions and at most one trust listener, no task or workspace scans. */
 export function wire(api: typeof vscode, context: vscode.ExtensionContext,
-  readText = (file: string) => readFileSync(file, 'utf8'), isFile = usableLauncher): vscode.Disposable {
+  readText = (file: string) => readFileSync(file, 'utf8'), isFile = usableLauncher,
+  platformKey = process.platform + '-' + process.arch): vscode.Disposable {
   let current: Slot | undefined;
   const output = api.window.createOutputChannel('Loka Preview');
   const status = api.window.createStatusBarItem(api.StatusBarAlignment.Left);
@@ -118,7 +121,7 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext,
     reportedOperation = operation;
     status.text = 'Loka: ' + message;
   };
-  /** Cost: one workbench write per fact. Check SDK and Configure execution publish discovery,
+  /** Cost: one workbench write per fact. Check SDK, Install SDK and Configure execution publish discovery,
    * catalog publishes decoding, Selection publishes a picker commit, Build reload publishes exit 0,
    * and Preview status publishes acknowledged startup. No progress state is kept here. */
   const complete = (fact: 'sdkFound' | 'configured' | 'selected' | 'built' | 'opened'): void => {
@@ -183,7 +186,8 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext,
     },
   });
   /** Cost: once per prepared task or manual check; one SDK search in the first folder's setting scope. */
-  const sdkFor = (cwd: string, root = setting('emsdk')) => findSdk(root && resolve(cwd, root), homedir(), process.env, process.platform, isFile);
+  const sdkFor = (cwd: string, root = setting('emsdk')) => findSdk(root && resolve(cwd, root), homedir(), process.env, process.platform, isFile,
+    undefined, installer.destination);
   /** Cost: one manual check; read trust and folder, then perform the same scoped search as Configure. */
   const checkSdk = (): void => {
     if (!admitted()) { report('Trust the workspace to build'); return; }
@@ -196,7 +200,7 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext,
       report('Emscripten SDK found at ' + sdk.root);
     } else {
       report(sdkMissing(root));
-      output.appendLine(sdkSearchGuidance(sdk.searched));
+      output.appendLine(sdkSearchGuidance(sdk.searched, !root));
     }
   };
   /** Cost: one direct or scaffold Configure; capture one command and SDK or return one diagnostic. */
@@ -430,6 +434,35 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext,
   });
   /** Cost: one button or failed intent dispatches the existing guide command once. */
   const guide = () => { void Promise.resolve(api.commands.executeCommand('loka.preview.guide')).catch(fault); };
+  /** Cost: one modal and one cancellable notification per accepted install. Each child chunk writes once. */
+  const installer = createInstaller(context.globalStorageUri.fsPath, platforms[platformKey], {
+    confirm: async message => await api.window.showInformationMessage(message, {modal: true}, 'Install') === 'Install',
+    progress: (work, cancel) => api.window.withProgress({location: api.ProgressLocation.Notification,
+      title: 'Install Emscripten SDK', cancellable: true}, async (progress, token) => {
+      const listener = token.onCancellationRequested(cancel);
+      try {
+        if (token.isCancellationRequested) cancel();
+        await work(message => progress.report({message}));
+      } finally { listener.dispose(); }
+    }),
+    report: message => { if (subscriptions.length) report(message); },
+    output: chunk => { if (subscriptions.length) output.append(chunk); },
+    found() {
+      const workspace = folder();
+      if (!workspace) return;
+      const root = setting('emsdk', workspace.uri);
+      if (sdkFor(workspace.uri.fsPath, root).kind === 'found') complete('sdkFound');
+      else if (root) output.appendLine('Clear or correct loka.preview.emsdk to use the installed SDK.');
+    },
+    failed(message) {
+      if (!subscriptions.length) return;
+      report(message);
+      output.appendLine(message);
+      void Promise.resolve(api.window.showErrorMessage(message, 'Open the guide')).then(answer => {
+        if (answer === 'Open the guide' && subscriptions.length) guide();
+      }).catch(fault);
+    },
+  });
   const setUp = () => build.setUp({kind: 'SET_UP', guide});
   /** Cost: first trusted decision only. One marker probe, at most one top-level source read
    * and one catalog decode. Comment lines use the same text check. One workspace write at presentation, independent of the answer. */
@@ -464,6 +497,7 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext,
     api.commands.registerCommand('loka.preview.selectSkin', selectSkin),
     api.commands.registerCommand('loka.preview.thisFile', thisFile),
     api.commands.registerCommand('loka.preview.checkSdk', checkSdk),
+    api.commands.registerCommand('loka.preview.installSdk', installer.install),
     api.commands.registerCommand('loka.preview.setUp', setUp),
     // Cost: one guide invocation dispatches one native editor command.
     api.commands.registerCommand('loka.preview.guide', () => api.commands.executeCommand(
@@ -476,6 +510,7 @@ export function wire(api: typeof vscode, context: vscode.ExtensionContext,
   }
   /** Cost: activation shutdown once; unregister saves, dispose the owners and release the remaining subscriptions. */
   return new api.Disposable(() => {
+    installer.dispose();
     release(saves, fault);
     selection.dispose();
     build.dispose();

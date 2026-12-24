@@ -17,6 +17,13 @@ const result = kind => ({
   trustEnabled: true, initialTrusted: false, finalTrusted: kind !== 'R', trustGranted: kind !== 'R',
   folders: ['/owned/ws'], buildDirectory: '/owned/build', tabs: ['Loka Preview']});
 
+test('R1 requires the Install SDK command by name', () => {
+  const facts = result('R');
+  assert.deepEqual(judge(cell('R'), facts, statuses.R, 0), []);
+  facts.commands = facts.commands.map(id => id === 'loka.preview.installSdk' ? 'loka.preview.other' : id);
+  assert.deepEqual(judge(cell('R'), facts, statuses.R, 0), ['R1 activation/commands']);
+});
+
 for (const kind of Object.keys(statuses)) {
   test('judge ' + kind + ': success and discriminating failures', () => {
     assert.deepEqual(judge(cell(kind), result(kind), statuses[kind], 0), []);

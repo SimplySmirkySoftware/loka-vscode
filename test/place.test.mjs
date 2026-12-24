@@ -183,8 +183,8 @@ test('walkthrough buttons name contributed commands and every placed step ships 
     assert.deepEqual(guide.steps.map(s => s.id), ids);
     for (const [i, step] of guide.steps.entries()) {
       const buttons = [...step.description.matchAll(/\[[^\]]+\]\(command:([^)]*)\)/g)].map(m => m[1]);
-      assert.deepEqual(buttons, ['loka.preview.' + ids[i]]);
-      assert.ok(commands.has(buttons[0]), buttons[0]);
+      assert.deepEqual(buttons, i === 0 ? ['loka.preview.checkSdk', 'loka.preview.installSdk'] : ['loka.preview.' + ids[i]]);
+      for (const button of buttons) assert.ok(commands.has(button), button);
       assert.deepEqual(step.completionEvents, ['onContext:loka.preview.' + keys[i]]);
       const original = manifest.contributes.walkthroughs[0].steps[i].media.markdown;
       assert.match(original, /^walkthrough\/[\w-]+\.md$/);
