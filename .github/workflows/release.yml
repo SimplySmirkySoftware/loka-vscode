@@ -67,3 +67,33 @@ jobs:
           GH_REPO: ${{ github.repository }}
           FILE: ${{ steps.vsix.outputs.file }}
         run: gh release upload "$TAG" "$FILE"
+
+  # Publishes the same VSIX to the Visual Studio Marketplace. Off until the
+  # repository variable MARKETPLACE_PUBLISH is "true"; the token is a secret of
+  # the "marketplace" environment, which can require an approval.
+  marketplace:
+    needs: attach
+    if: vars.MARKETPLACE_PUBLISH == 'true'
+    runs-on: ubuntu-latest
+    environment: marketplace
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.19.0'
+      - run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: loka-preview-vsix
+          path: build
+      - name: Publish the verified VSIX
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+        run: npx vsce publish --packagePath "build/loka-preview-${TAG#v}.vsix"
